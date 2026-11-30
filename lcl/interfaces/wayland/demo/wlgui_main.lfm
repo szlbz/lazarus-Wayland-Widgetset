@@ -1,0 +1,254 @@
+object DemoForm: TDemoForm
+  Left = 80
+  Height = 840
+  Top = 60
+  Width = 1140
+  Caption = 'Wayland LCL 综合演示'
+  ClientHeight = 840
+  ClientWidth = 1140
+  DesignTimePPI = 144
+  Font.Height = -18
+  Menu = MainMenu1
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
+  OnActivate = FormActivate
+  object Label1: TLabel
+    Left = 27
+    Height = 24
+    Top = 21
+    Width = 126
+    Caption = '中文输入测试：'
+  end
+  object FEdit: TEdit
+    Left = 27
+    Height = 32
+    Top = 63
+    Width = 705
+    TabOrder = 0
+    Text = '请在这里输入中文'
+    OnChange = EditChange
+  end
+  object Button1: TButton
+    Left = 753
+    Height = 45
+    Top = 60
+    Width = 135
+    Caption = '点击'
+    TabOrder = 1
+    OnClick = ButtonClick
+  end
+  object Button2: TButton
+    Left = 903
+    Height = 45
+    Top = 60
+    Width = 180
+    Caption = '显示消息'
+    TabOrder = 2
+    OnClick = ShowMessageClick
+  end
+  object Button3: TButton
+    Left = 27
+    Height = 45
+    Top = 123
+    Width = 135
+    Caption = '复制'
+    TabOrder = 3
+    OnClick = CopyClick
+  end
+  object Button4: TButton
+    Left = 177
+    Height = 45
+    Top = 123
+    Width = 135
+    Caption = '粘贴'
+    TabOrder = 4
+    OnClick = PasteClick
+  end
+  object Button5: TButton
+    Left = 327
+    Height = 45
+    Top = 123
+    Width = 135
+    Caption = '清空'
+    TabOrder = 5
+    OnClick = ClearClick
+  end
+  object GroupBox1: TGroupBox
+    Left = 27
+    Height = 315
+    Top = 195
+    Width = 510
+    Caption = '列表与下拉框'
+    ClientHeight = 286
+    ClientWidth = 506
+    TabOrder = 6
+    object RadioGroup1: TRadioGroup
+      AnchorSideTop.Control = GroupBox1
+      Left = 272
+      Height = 158
+      Top = 72
+      Width = 208
+      Anchors = [akLeft]
+      AutoFill = True
+      Caption = 'RadioGroup1'
+      ChildSizing.LeftRightSpacing = 6
+      ChildSizing.EnlargeHorizontal = crsHomogenousChildResize
+      ChildSizing.EnlargeVertical = crsHomogenousChildResize
+      ChildSizing.ShrinkHorizontal = crsScaleChilds
+      ChildSizing.ShrinkVertical = crsScaleChilds
+      ChildSizing.Layout = cclLeftToRightThenTopToBottom
+      ChildSizing.ControlsPerLine = 1
+      ClientHeight = 129
+      ClientWidth = 204
+      Items.Strings = (
+        '测试1'
+        '测试2'
+      )
+      TabOrder = 0
+    end
+    object FCombo: TComboBox
+      Left = 272
+      Height = 32
+      Top = 16
+      Width = 210
+      ItemHeight = 24
+      ItemIndex = 0
+      Items.Strings = (
+        '选项一'
+        '选项二'
+        '选项三'
+      )
+      TabOrder = 1
+      Text = '选项一'
+      OnChange = ComboChange
+    end
+  end
+  object FList: TListBox
+    Left = 51
+    Height = 225
+    Top = 240
+    Width = 225
+    Items.Strings = (
+      '苹果'
+      '香蕉'
+      '橙子'
+    )
+    ItemHeight = 24
+    TabOrder = 7
+    OnClick = ListClick
+  end
+  object GroupBox2: TGroupBox
+    Left = 570
+    Height = 315
+    Top = 195
+    Width = 510
+    Caption = '选择控件'
+    ClientHeight = 286
+    ClientWidth = 506
+    TabOrder = 8
+    object PageControl1: TPageControl
+      Left = 216
+      Height = 268
+      Top = 16
+      Width = 244
+      ActivePage = TabSheet1
+      TabIndex = 0
+      TabOrder = 0
+      object TabSheet1: TTabSheet
+        Caption = 'TabSheet1'
+        ClientHeight = 231
+        ClientWidth = 236
+        object ProgressBar1: TProgressBar
+          Left = 20
+          Height = 35
+          Top = 60
+          Width = 150
+          TabOrder = 0
+        end
+      end
+      object TabSheet2: TTabSheet
+        Caption = 'TabSheet2'
+        ClientHeight = 231
+        ClientWidth = 236
+        object TrackBar1: TTrackBar
+          Left = 30
+          Height = 37
+          Top = 52
+          Width = 147
+          Position = 0
+          TabOrder = 0
+        end
+      end
+    end
+  end
+  object FCheck: TCheckBox
+    Left = 600
+    Height = 28
+    Top = 243
+    Width = 133
+    Caption = '启用中文输入'
+    Checked = True
+    State = cbChecked
+    TabOrder = 9
+    OnChange = CheckChange
+  end
+  object FRadio1: TRadioButton
+    Left = 600
+    Height = 28
+    Top = 300
+    Width = 130
+    Caption = '方式一：IME'
+    Checked = True
+    TabOrder = 11
+    TabStop = True
+    OnClick = RadioClick
+  end
+  object FRadio2: TRadioButton
+    Left = 600
+    Height = 28
+    Top = 348
+    Width = 151
+    Caption = '方式二：剪贴板'
+    TabOrder = 10
+    OnClick = RadioClick
+  end
+  object Label2: TLabel
+    Left = 27
+    Height = 24
+    Top = 537
+    Width = 90
+    Caption = '事件记录：'
+  end
+  object FMemo: TMemo
+    Left = 27
+    Height = 183
+    Top = 579
+    Width = 1050
+    ReadOnly = True
+    ScrollBars = ssVertical
+    TabOrder = 12
+  end
+  object FStatus: TLabel
+    Left = 27
+    Height = 24
+    Top = 780
+    Width = 306
+    Caption = '就绪：焦点在编辑框时可直接输入中文'
+  end
+  object MainMenu1: TMainMenu
+    object FileMenu: TMenuItem
+      Caption = '文件'
+      object ExitItem: TMenuItem
+        Caption = '退出'
+        OnClick = ExitClick
+      end
+    end
+    object HelpMenu: TMenuItem
+      Caption = '帮助'
+      object AboutItem: TMenuItem
+        Caption = '关于'
+        OnClick = AboutClick
+      end
+    end
+  end
+end

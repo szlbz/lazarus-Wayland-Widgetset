@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectSession>
+    <PathDelim Value="\"/>
+    <Version Value="12"/>
+    <BuildModes Active="Default"/>
+    <Units>
+      <Unit>
+        <Filename Value="wl_gui_demo.lpr"/>
+        <IsPartOfProject Value="True"/>
+        <EditorIndex Value="8"/>
+        <TopLine Value="7"/>
+        <UsageCount Value="31"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="wlgui_main.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="DemoForm"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <IsVisibleTab Value="True"/>
+        <TopLine Value="36"/>
+        <CursorPos X="26" Y="43"/>
+        <UsageCount Value="31"/>
+        <Loaded Value="True"/>
+        <LoadedDesigner Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="wlgui_main.lfm"/>
+        <IsPartOfProject Value="True"/>
+        <UsageCount Value="31"/>
+        <DefaultSyntaxHighlighter Value="LFM"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\nonwin32\messages.pp"/>
+        <UnitName Value="Messages"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="10"/>
+        <CursorPos X="4" Y="22"/>
+        <UsageCount Value="9"/>
+      </Unit>
+      <Unit>
+        <Filename Value="C:\lazarusWeb\src\core\lwpwa.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="455"/>
+        <CursorPos X="8" Y="466"/>
+        <UsageCount Value="14"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\..\fpcsrc\packages\openssl\src\openssl.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="4092"/>
+        <CursorPos X="3" Y="4094"/>
+        <UsageCount Value="14"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\..\ccr\EhLib.VclFmx 13.0 Build 13.0.018\Lazarus\Src\Vcl\EhLibLclUtils.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="8"/>
+        <CursorPos X="5" Y="20"/>
+        <UsageCount Value="10"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\customdrawnwscontrols.pp"/>
+        <UnitName Value="CustomDrawnWSControls"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="140"/>
+        <CursorPos X="3" Y="152"/>
+        <UsageCount Value="11"/>
+      </Unit>
+      <Unit>
+        <Filename Value="C:\lazarusWeb\src\core\lwnewplugin.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="275"/>
+        <CursorPos X="20" Y="293"/>
+        <UsageCount Value="11"/>
+      </Unit>
+      <Unit>
+        <Filename Value="C:\lazarusWeb\src\core\lwhyperplugin.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="119"/>
+        <CursorPos X="15" Y="125"/>
+        <UsageCount Value="11"/>
+      </Unit>
+      <Unit>
+        <Filename Value="C:\lazarusWeb\demos\pluginsDemo\common\upluginproc.pas"/>
+        <EditorIndex Value="-1"/>
+        <TopLine Value="146"/>
+        <CursorPos X="52" Y="160"/>
+        <UsageCount Value="11"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsstrconsts.pas"/>
+        <UnitName Value="CodeToolsStrConsts"/>
+        <EditorIndex Value="1"/>
+        <TopLine Value="245"/>
+        <CursorPos X="8" Y="257"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\buildintf\compoptsintf.pas"/>
+        <UnitName Value="CompOptsIntf"/>
+        <EditorIndex Value="5"/>
+        <TopLine Value="346"/>
+        <CursorPos X="26" Y="357"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\codetools\codetoolmanager.pas"/>
+        <UnitName Value="CodeToolManager"/>
+        <EditorIndex Value="6"/>
+        <TopLine Value="1218"/>
+        <CursorPos X="42" Y="1234"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <UnitName Value="CodeToolsConfig"/>
+        <EditorIndex Value="7"/>
+        <TopLine Value="301"/>
+        <CursorPos X="42" Y="312"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\codetools\definetemplates.pas"/>
+        <UnitName Value="DefineTemplates"/>
+        <EditorIndex Value="2"/>
+        <TopLine Value="6748"/>
+        <CursorPos X="51" Y="6759"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\codetools\tests\testcfgscript.pas"/>
+        <UnitName Value="TestCfgScript"/>
+        <EditorIndex Value="3"/>
+        <TopLine Value="109"/>
+        <CursorPos X="15" Y="120"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="..\..\..\..\components\dockedformeditor\fpmake.pp"/>
+        <EditorIndex Value="4"/>
+        <TopLine Value="40"/>
+        <CursorPos X="27" Y="48"/>
+        <UsageCount Value="10"/>
+        <Loaded Value="True"/>
+      </Unit>
+    </Units>
+    <JumpHistory HistoryIndex="23">
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="27" Column="19" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="29" Column="33" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="30" Column="25" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="33" Column="22" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="34" Column="22" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="35" Column="22" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="35" Column="22" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="34" Column="22" TopLine="13"/>
+      </Position>
+      <Position>
+        <Filename Value="wlgui_main.pas"/>
+        <Caret Line="15" Column="52" TopLine="5"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsstrconsts.pas"/>
+        <Caret Line="257" Column="8" TopLine="245"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\buildintf\compoptsintf.pas"/>
+        <Caret Line="32" Column="39" TopLine="20"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\buildintf\compoptsintf.pas"/>
+        <Caret Line="357" Column="26" TopLine="346"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolmanager.pas"/>
+        <Caret Line="1189" Column="35" TopLine="1178"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolmanager.pas"/>
+        <Caret Line="1229" Column="35" TopLine="1218"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolmanager.pas"/>
+        <Caret Line="1234" Column="42" TopLine="1218"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="105" Column="18" TopLine="95"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="144" Column="14" TopLine="133"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="191" Column="7" TopLine="178"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="192" Column="4" TopLine="178"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="254" Column="4" TopLine="242"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsconfig.pas"/>
+        <Caret Line="312" Column="42" TopLine="301"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\codetoolsstrconsts.pas"/>
+        <Caret Line="257" Column="8" TopLine="245"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\definetemplates.pas"/>
+        <Caret Line="6759" Column="51" TopLine="6748"/>
+      </Position>
+      <Position>
+        <Filename Value="..\..\..\..\components\codetools\tests\testcfgscript.pas"/>
+        <Caret Line="120" Column="15" TopLine="109"/>
+      </Position>
+    </JumpHistory>
+    <RunParams>
+      <FormatVersion Value="2"/>
+      <Modes ActiveMode=""/>
+    </RunParams>
+  </ProjectSession>
+</CONFIG>
