@@ -422,11 +422,36 @@ end;
   family or file name is hard-coded. Result is cached for the process
   lifetime. }
 function CDWLFindAsciiFontPath: string;
+
+  { Rank a face by style suffixes encoded in its file name. Lower is better.
+    Only the de-facto standard style markers used by font packages are
+    interpreted (Oblique/Italic/Mono/Bold/Light/Regular/Book); no specific
+    font family or file name is assumed, so this stays distro-independent.
+    Without this ranking a plain "first .ttf with ASCII" scan can pick e.g.
+    DejaVuSansMono-Oblique.ttf on machines whose directory order happens to
+    list it first, making all Latin UI text italic. }
+  function StylePenalty(const AName: string): Integer;
+  var
+    L: string;
+  begin
+    L := LowerCase(AName);
+    if (Pos('oblique', L) > 0) or (Pos('italic', L) > 0) then
+      Exit(1000);
+    Result := 0;
+    if Pos('mono', L) > 0 then Inc(Result, 100);
+    if (Pos('bold', L) > 0) or (Pos('heavy', L) > 0) or (Pos('black', L) > 0) then
+      Inc(Result, 20);
+    if (Pos('light', L) > 0) or (Pos('thin', L) > 0) then
+      Inc(Result, 30);
+    if (Pos('regular', L) > 0) or (Pos('book', L) > 0) then
+      Dec(Result, 10);
+  end;
+
 const
   Patterns: array[0..2] of string = (
-    'sans-serif:lang=en:fontformat=TrueType',
-    'sans:lang=en:fontformat=TrueType',
-    'sans-serif:spacing=proportional:fontformat=TrueType'
+    'sans-serif:lang=en:fontformat=TrueType:slant=0:weight=80',
+    'sans:lang=en:fontformat=TrueType:slant=0:weight=80',
+    'sans-serif:spacing=proportional:fontformat=TrueType:slant=0:weight=80'
   );
   ScanDirs: array[0..7] of string = (
     '/usr/share/fonts/truetype/dejavu',
@@ -441,7 +466,7 @@ const
 var
   Candidate: string;
   SR: TSearchRec;
-  i: Integer;
+  i, Penalty, BestPenalty: Integer;
 begin
   if CDWLAsciiFontSearched then Exit(CDWLCachedAsciiFontPath);
   CDWLAsciiFontSearched := True;
@@ -451,6 +476,7 @@ begin
     if (Candidate = '') or (LowerCase(ExtractFileExt(Candidate)) <> '.ttf') then
       Continue;
     if Candidate = CDWLCachedFontPath then Continue;
+    if StylePenalty(ExtractFileName(Candidate)) >= 1000 then Continue;
     if CDWLTtfHasAscii(Candidate) then
     begin
       CDWLCachedAsciiFontPath := Candidate;
@@ -459,7 +485,9 @@ begin
   end;
 
   { Generic aliases may resolve to a CJK-first .ttf whose ASCII only lives
-    in a format-12 cmap. Fall back to a runtime-verified system-wide scan. }
+    in a format-12 cmap. Fall back to a runtime-verified system-wide scan.
+    Pick the best-ranked face rather than the first one, so directory order
+    cannot turn the UI italic or monospaced. }
   if CDWLCachedAsciiFontPath = '' then
     for i := Low(ScanDirs) to High(ScanDirs) do
     begin
@@ -467,13 +495,16 @@ begin
       if FindFirst(IncludeTrailingPathDelimiter(ScanDirs[i]) + '*.ttf',
                    faAnyFile, SR) <> 0 then Continue;
       try
+        BestPenalty := High(Integer);
         repeat
           Candidate := IncludeTrailingPathDelimiter(ScanDirs[i]) + SR.Name;
           if Candidate = CDWLCachedFontPath then Continue;
+          Penalty := StylePenalty(SR.Name);
+          if Penalty >= BestPenalty then Continue;
           if CDWLTtfHasAscii(Candidate) then
           begin
             CDWLCachedAsciiFontPath := Candidate;
-            Break;
+            BestPenalty := Penalty;
           end;
         until FindNext(SR) <> 0;
       finally
