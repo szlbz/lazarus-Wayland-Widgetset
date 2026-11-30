@@ -8,7 +8,7 @@ Lazarus 4.8 初步实现直接使用 Wayland 接口，其核心优势在于绕�
 ## 使用：
 编译器选项-->“自定义选项”填以下参数：
 ```pascal
--dCD_Wayland -dWLDEMO_AUTOTEST -Fi$(LazarusDir)/lcl/include
+-dCD_Wayland -Fi$(LazarusDir)/lcl/include
 ```
 <img width="1204" height="797" alt="QQ_2026-11-30_17-22-47" src="https://github.com/user-attachments/assets/2ddfd974-f541-448e-87bf-e6cb43820930" />
 
