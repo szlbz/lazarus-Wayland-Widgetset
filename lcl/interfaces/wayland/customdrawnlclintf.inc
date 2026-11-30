@@ -1,4 +1,7 @@
 {%MainUnit customdrawnint.pas}
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 {******************************************************************************
                   All CustomDrawn interface support routines
                    Initial Revision  : Sat Jan 17 19:00:00 2004

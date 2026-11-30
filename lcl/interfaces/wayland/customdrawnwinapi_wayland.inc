@@ -1,4 +1,7 @@
 {%MainUnit customdrawnint.pas}
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 
 { Wayland-specific TCDWidgetSet winapi-shim methods.
   The generic customdrawnwinapi.inc covers most GDI-style operations
@@ -359,20 +362,14 @@ begin
     a SIGBUS/SIGSEGV loop in GetCapture. Prefer an fc-match result
     only when it is really a .ttf; otherwise scan the standard font
     directories for the first .ttf file, independent of fontconfig. }
-  { Prefer a TrueType font that covers BOTH Latin and CJK. Droid Sans
-    Fallback alone has CJK but no ASCII (so "IME" and timestamps render
-    as tofu); Noto CJK / AR PL are .ttc collections that the pure-Pascal
-    FreeType reader cannot load. Lazarus Wayland Fallback is a merged
-    Liberation Sans + Droid Sans Fallback font generated at deployment
-    time; when absent, fall back to the CJK-only font, then the old
-    sans-serif scan so Latin-only systems keep working. }
-  C := CDWLFcMatch('Lazarus Wayland Fallback:fontformat=TrueType');
-  if (C <> '') and (LowerCase(ExtractFileExt(C)) = '.ttf') then
-    Exit(C);
+  { Use generic fontconfig aliases only. No deployment-specific font
+    family (such as a merged fallback face) and no distro-specific
+    family name is hard-coded here: every machine resolves the same
+    aliases through its own fontconfig, and the first plain .ttf wins. }
   C := CDWLFcMatch('sans-serif:lang=zh:fontformat=TrueType');
   if (C <> '') and (LowerCase(ExtractFileExt(C)) = '.ttf') then
     Exit(C);
-  C := CDWLFcMatch('Droid Sans Fallback:fontformat=TrueType');
+  C := CDWLFcMatch('sans:spacing=proportional:charset=4e00:fontformat=TrueType');
   if (C <> '') and (LowerCase(ExtractFileExt(C)) = '.ttf') then
     Exit(C);
   C := CDWLFcMatch('sans-serif:fontformat=TrueType');
@@ -396,25 +393,54 @@ var
   CDWLCachedAsciiFontPath: string = '';
   CDWLAsciiFontSearched: Boolean = False;
 
+function CDWLTtfHasAscii(const APath: string): Boolean;
+var
+  TestFont: TFreeTypeFont;
+begin
+  Result := False;
+  if (APath = '') or (LowerCase(ExtractFileExt(APath)) <> '.ttf') then Exit;
+  TestFont := TFreeTypeFont.Create;
+  try
+    try
+      TestFont.Name := APath;
+      TestFont.SizeInPoints := 12;
+      Result := TestFont.CharIndex[Ord('0')] <> 0;
+    except
+      Result := False;
+    end;
+  finally
+    TestFont.Free;
+  end;
+end;
+
 { Many modern CJK TrueType faces store ASCII glyphs only in a format-12
   (UCS-4) cmap, which FPC's pure-Pascal TTF reader cannot use -- so digits
   and Latin letters render blank while Chinese is fine. Locate a western
-  face that really maps ASCII in its BMP cmap, by asking fontconfig for
-  common Latin families and verifying the glyph index at runtime. No font
-  file name is hard-coded. Result is cached for the process lifetime. }
+  face that really maps ASCII in its BMP cmap. Generic fontconfig aliases
+  are tried first; if none of them yields a usable face, scan the standard
+  system font directories for any .ttf with a real ASCII glyph. No font
+  family or file name is hard-coded. Result is cached for the process
+  lifetime. }
 function CDWLFindAsciiFontPath: string;
 const
-  Patterns: array[0..5] of string = (
-    'DejaVu Sans:fontformat=TrueType',
-    'Liberation Sans:fontformat=TrueType',
-    'FreeSans:fontformat=TrueType',
-    'Arial:fontformat=TrueType',
+  Patterns: array[0..2] of string = (
     'sans-serif:lang=en:fontformat=TrueType',
-    'sans:lang=en:fontformat=TrueType'
+    'sans:lang=en:fontformat=TrueType',
+    'sans-serif:spacing=proportional:fontformat=TrueType'
+  );
+  ScanDirs: array[0..7] of string = (
+    '/usr/share/fonts/truetype/dejavu',
+    '/usr/share/fonts/dejavu',
+    '/usr/share/fonts/truetype/liberation',
+    '/usr/share/fonts/liberation',
+    '/usr/share/fonts/truetype',
+    '/usr/share/fonts/TTF',
+    '/usr/share/fonts',
+    '/usr/share/fonts/opentype'
   );
 var
   Candidate: string;
-  TestFont: TFreeTypeFont;
+  SR: TSearchRec;
   i: Integer;
 begin
   if CDWLAsciiFontSearched then Exit(CDWLCachedAsciiFontPath);
@@ -425,19 +451,36 @@ begin
     if (Candidate = '') or (LowerCase(ExtractFileExt(Candidate)) <> '.ttf') then
       Continue;
     if Candidate = CDWLCachedFontPath then Continue;
-    TestFont := TFreeTypeFont.Create;
-    try
-      TestFont.Name := Candidate;
-      TestFont.SizeInPoints := 12;
-      if TestFont.CharIndex[Ord('0')] <> 0 then
-      begin
-        CDWLCachedAsciiFontPath := Candidate;
-        Break;
-      end;
-    finally
-      TestFont.Free;
+    if CDWLTtfHasAscii(Candidate) then
+    begin
+      CDWLCachedAsciiFontPath := Candidate;
+      Break;
     end;
   end;
+
+  { Generic aliases may resolve to a CJK-first .ttf whose ASCII only lives
+    in a format-12 cmap. Fall back to a runtime-verified system-wide scan. }
+  if CDWLCachedAsciiFontPath = '' then
+    for i := Low(ScanDirs) to High(ScanDirs) do
+    begin
+      if not DirectoryExists(ScanDirs[i]) then Continue;
+      if FindFirst(IncludeTrailingPathDelimiter(ScanDirs[i]) + '*.ttf',
+                   faAnyFile, SR) <> 0 then Continue;
+      try
+        repeat
+          Candidate := IncludeTrailingPathDelimiter(ScanDirs[i]) + SR.Name;
+          if Candidate = CDWLCachedFontPath then Continue;
+          if CDWLTtfHasAscii(Candidate) then
+          begin
+            CDWLCachedAsciiFontPath := Candidate;
+            Break;
+          end;
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
+      if CDWLCachedAsciiFontPath <> '' then Break;
+    end;
   Result := CDWLCachedAsciiFontPath;
 end;
 

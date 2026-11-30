@@ -1,3 +1,6 @@
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 unit waylandwire;
 
 { Low-level Wayland wire protocol: AF_UNIX socket, framed messages,
@@ -706,6 +709,6 @@ end;
 
 initialization
   TraceT0 := MonotonicMicros;
-  WaylandTrace := Pos('client', GetEnvironmentVariable('WAYLAND_DEBUG')) > 0;
+  WaylandTrace := GetEnvironmentVariable('WAYLAND_DEBUG') <> '';
 
 end.

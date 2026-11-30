@@ -1,4 +1,7 @@
 {%MainUnit customdrawnwsforms.pp}
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 
 { TCDWSCustomForm -- Wayland host implementation. }
 
@@ -247,8 +250,6 @@ var
   FullImage: TLazIntfImage;
   FullCanvas: TLazCanvas;
   LF: TLogFont;
-  OldFont: TFPCustomFont;
-  FpcTitleFont: ftfont.TFreeTypeFont;
   FontPath: string;
   BtnRect: TRect;
   TitleBG: TFPColor;
@@ -428,67 +429,60 @@ begin
       FullCanvas.FillRect(WI.MaxBtnRect);
       FullCanvas.FillRect(WI.CloseBtnRect);
 
-      { TLazCanvas's default font is TFPEmptyFont and TextOut raises
-        ENotImplemented. Ask the widgetset for a real FreeType-backed
-        font (same path LCL controls use) and restore the old font. }
-      OldFont := FullCanvas.Font;
-      FpcTitleFont := ftfont.TFreeTypeFont.Create;
+      { Title text is drawn by WLDualTextOut with its own EasyLazFreeType
+        face and the window buttons are vector lines -- there is no
+        TextOut here. The old fcl-image TFreeTypeFont was assigned to
+        FullCanvas.Font only to satisfy a stale TextOut comment, but its
+        unit dlopen()s libfreetype.so by a hard-coded name, which fails on
+        systems that only ship the versioned libfreetype.so.6. Resolve the
+        font path directly and let WLDualTextOut rasterise it. }
       FillChar(LF, SizeOf(LF), 0);
       LF.lfHeight := -12;
       StrPCopy(LF.lfFaceName, 'default');
       FontPath := CDWidgetSet.BackendGetFontPath(LF, '');
-      try
-        FpcTitleFont.Name := FontPath;
-        FpcTitleFont.Size := 9;
-        FpcTitleFont.FPColor := colBlack;
-        FullCanvas.Font := FpcTitleFont;
-        { TextOut's Y is the font baseline. With a 9pt face (about 12px
-          tall) a baseline of 8 pushes the glyphs to the very top edge of
-          the strip. Place the baseline so the glyph body is vertically
-          centered in the title bar, in line with the buttons. }
-        WLDualTextOut(FullCanvas, 8, (WI.DecorHeight + 10) div 2,
-          WI.LCLForm.Caption, FontPath, 9, colBlack);
+      { TextOut's Y is the font baseline. With a 9pt face (about 12px
+        tall) a baseline of 8 pushes the glyphs to the very top edge of
+        the strip. Place the baseline so the glyph body is vertically
+        centered in the title bar, in line with the buttons. }
+      WLDualTextOut(FullCanvas, 8, (WI.DecorHeight + 10) div 2,
+        WI.LCLForm.Caption, FontPath, 9, colBlack);
 
-        { Draw the three window buttons as vector glyphs. The previous
-          TextOut('-'/'+'/'X') approach relied on a 9pt font whose glyphs
-          were nearly invisible against the light grey button faces. }
-        FullCanvas.Pen.FPColor := colBlack;
-        FullCanvas.Pen.Width := 1;
-        { Minimize: horizontal rule centered in the face. }
-        BtnRect := WI.MinBtnRect;
-        FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 11,
-                            BtnRect.Right - 6, BtnRect.Top + 11);
-        { Maximize / restore: outlined square, double square when restored. }
-        BtnRect := WI.MaxBtnRect;
-        FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                            BtnRect.Right - 6, BtnRect.Top + 6);
-        FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                            BtnRect.Left + 6, BtnRect.Bottom - 6);
-        FullCanvas.Line(BtnRect.Left + 6, BtnRect.Bottom - 6,
-                            BtnRect.Right - 6, BtnRect.Bottom - 6);
-        FullCanvas.Line(BtnRect.Right - 6, BtnRect.Bottom - 6,
-                            BtnRect.Right - 6, BtnRect.Top + 6);
-        if WI.Maximized then
-        begin
-          FullCanvas.Line(BtnRect.Left + 9, BtnRect.Top + 9,
-                              BtnRect.Right - 3, BtnRect.Top + 9);
-          FullCanvas.Line(BtnRect.Right - 3, BtnRect.Top + 9,
-                              BtnRect.Right - 3, BtnRect.Bottom - 3);
-          FullCanvas.Line(BtnRect.Right - 3, BtnRect.Bottom - 3,
-                              BtnRect.Left + 9, BtnRect.Bottom - 3);
-          FullCanvas.Line(BtnRect.Left + 9, BtnRect.Bottom - 3,
-                              BtnRect.Left + 9, BtnRect.Top + 9);
-        end;
-        { Close: X. }
-        BtnRect := WI.CloseBtnRect;
-        FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                            BtnRect.Right - 6, BtnRect.Bottom - 6);
-        FullCanvas.Line(BtnRect.Right - 6, BtnRect.Top + 6,
-                            BtnRect.Left + 6, BtnRect.Bottom - 6);
-      finally
-        FullCanvas.Font := OldFont;
-        FpcTitleFont.Free;
+      { Draw the three window buttons as vector glyphs. The previous
+        TextOut('-'/'+'/'X') approach relied on a 9pt font whose glyphs
+        were nearly invisible against the light grey button faces. }
+      FullCanvas.Pen.FPColor := colBlack;
+      FullCanvas.Pen.Width := 1;
+      { Minimize: horizontal rule centered in the face. }
+      BtnRect := WI.MinBtnRect;
+      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 11,
+                          BtnRect.Right - 6, BtnRect.Top + 11);
+      { Maximize / restore: outlined square, double square when restored. }
+      BtnRect := WI.MaxBtnRect;
+      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
+                          BtnRect.Right - 6, BtnRect.Top + 6);
+      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
+                          BtnRect.Left + 6, BtnRect.Bottom - 6);
+      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Bottom - 6,
+                          BtnRect.Right - 6, BtnRect.Bottom - 6);
+      FullCanvas.Line(BtnRect.Right - 6, BtnRect.Bottom - 6,
+                          BtnRect.Right - 6, BtnRect.Top + 6);
+      if WI.Maximized then
+      begin
+        FullCanvas.Line(BtnRect.Left + 9, BtnRect.Top + 9,
+                            BtnRect.Right - 3, BtnRect.Top + 9);
+        FullCanvas.Line(BtnRect.Right - 3, BtnRect.Top + 9,
+                            BtnRect.Right - 3, BtnRect.Bottom - 3);
+        FullCanvas.Line(BtnRect.Right - 3, BtnRect.Bottom - 3,
+                            BtnRect.Left + 9, BtnRect.Bottom - 3);
+        FullCanvas.Line(BtnRect.Left + 9, BtnRect.Bottom - 3,
+                            BtnRect.Left + 9, BtnRect.Top + 9);
       end;
+      { Close: X. }
+      BtnRect := WI.CloseBtnRect;
+      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
+                          BtnRect.Right - 6, BtnRect.Bottom - 6);
+      FullCanvas.Line(BtnRect.Right - 6, BtnRect.Top + 6,
+                          BtnRect.Left + 6, BtnRect.Bottom - 6);
 
       { Modal dialogs (TPromptDialog uses bsDialog) get a crisp frame
         around the client area and a separator under the title strip, so

@@ -1,3 +1,6 @@
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 unit waylandcore;
 
 { Core Wayland protocol objects: wl_display, wl_registry, wl_callback,

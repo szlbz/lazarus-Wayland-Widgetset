@@ -1,3 +1,9 @@
+{ =============================================================================
+  Wayland Widgetset -- locally authored source file
+  Author : Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176)
+  Date   : 2026-12-01
+  See    : docs/04-Source-Provenance-and-Acknowledgment.md
+  ============================================================================= }
 unit xdgdecoration;
 
 { Minimal bindings for zxdg_decoration_manager_v1 and

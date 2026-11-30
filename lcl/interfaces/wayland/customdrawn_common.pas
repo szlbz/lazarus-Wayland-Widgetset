@@ -1,3 +1,6 @@
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 unit CustomDrawn_Common;
 
 {$mode objfpc}{$H+}
@@ -189,6 +192,11 @@ const
 
   // #F6F5F4 -- Adwaita window background, used for TForm
   WIN2000_FORM    = $00F6F5F4;
+
+  { DrawRadioButtonCircle paints rows 0..10 of its measure cell. Using the
+    painted extent (not the 15px cell) keeps the glyph's ink centre on the
+    control centre line at any font size or DPI. }
+  RADIO_CIRCLE_INK_HEIGHT = 11;
 
 { TCDDrawerCommon }
 
@@ -1410,7 +1418,7 @@ procedure TCDDrawerCommon.DrawRadioButton(ADest: TCanvas;
   ASize: TSize; AState: TCDControlState; AStateEx: TCDControlStateEx);
 var
   lColor: TColor;
-  lCircleHeight: Integer;
+  lCircleHeight, lCircleTop: Integer;
   lTextHeight, lTextY: Integer;
 begin
   lCircleHeight := GetMeasures(TCDRADIOBUTTON_CIRCLE_HEIGHT);
@@ -1422,8 +1430,20 @@ begin
   ADest.Pen.Style := psClear;
   ADest.FillRect(0, 0, ASize.cx, ASize.cy);
 
-  // The radiobutton circle itself
-  DrawRadioButtonCircle(ADest, Point(0, 0), ASize, AState, AStateEx);
+  { The circle is a fixed-size glyph while the caption height follows the
+    active face and DPI (on Wayland a 14pt CJK face measures 24px, far taller
+    than the 15px circle). Align BOTH to the control's vertical centre line
+    instead of pinning them to the same top edge: the circle ink centre and
+    the text ink-box centre then coincide at ASize.cy/2 for any font size,
+    DPI or face metrics, with no font-specific fudge factor.
+
+    DrawRadioButtonCircle paints hard-coded pixel art in rows 0..10 of its
+    15px measure cell; its ink centre is 5px below ADestPos.Y, NOT
+    lCircleHeight/2 (7.5px). Centring the cell instead of the ink made the
+    circle sit ~2.5px too high. Use the painted extent, which is a property
+    of the glyph itself and independent of font, face and DPI. }
+  lCircleTop := ASize.cy div 2 - RADIO_CIRCLE_INK_HEIGHT div 2;
+  DrawRadioButtonCircle(ADest, Point(0, lCircleTop), ASize, AState, AStateEx);
 
   // The text selection
   if csfHasFocus in AState then
@@ -1434,10 +1454,12 @@ begin
   ADest.Brush.Style := bsClear;
   ADest.Font.Assign(AStateEx.Font);
   lTextHeight := ADest.TextHeight(cddTestStr);
-  // put the text in the center
-  if lCircleHeight > lTextHeight then lTextY := (lCircleHeight - ADest.TextHeight(cddTestStr)) div 2
-  else lTextY := 0;
-  lTextY := Max(0, lTextY - 1);
+  { CDTextOutSafe hands this Y to ExtTextOut as the TOP of the text cell;
+    the renderer turns it into a baseline by adding the face ascent, so the
+    ink box spans [lTextY, lTextY+lTextHeight]. Centering that box on the
+    control centre keeps it aligned with the circle above. Allow negative
+    values when the face is taller than the control. }
+  lTextY := (ASize.cy - lTextHeight) div 2;
   CDTextOutSafe(ADest,lCircleHeight+5, lTextY, AStateEx.Caption);
 end;
 

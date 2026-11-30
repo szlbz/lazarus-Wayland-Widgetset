@@ -1,3 +1,6 @@
+{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 { This unit was automatically created by update_allunits }
 
 { This directory is only on the unit/include path when LCL is being built for
