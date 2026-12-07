@@ -147,6 +147,11 @@ type
     MenuRects:      array of TRect;     { per top-level menu item hit rects, in surface coordinates }
     HoverMenuIndex: Integer;            { top-level menu entry under the pointer, -1 for none }
     Maximized:      Boolean;
+    { xdg_toplevel fullscreen state, reported by the compositor through the
+      FULLSCREEN bit of the configure states. While set the CSD title strip
+      is suppressed (DecorHeight zeroed) exactly like for maximized. }
+    Fullscreen:     Boolean;
+    SavedDecorHeight: LongInt;
     MinBtnRect:     TRect;
     MaxBtnRect:     TRect;
     CloseBtnRect:   TRect;

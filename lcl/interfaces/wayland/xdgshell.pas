@@ -116,6 +116,12 @@ type
     procedure SetMaxSize(Width, Height: LongInt);
     procedure SetMaximized;
     procedure UnsetMaximized;
+    { xdg_toplevel.set_fullscreen / unset_fullscreen. Output may be nil --
+      the compositor then picks the current output. The compositor answers
+      with a configure event carrying the FULLSCREEN state bit and the
+      target surface size. }
+    procedure SetFullscreen(Output: TWaylandObject);
+    procedure UnsetFullscreen;
     procedure SetMinimized;
     procedure DestroyRequest;
   end;
@@ -375,6 +381,23 @@ end;
 procedure TXdgToplevel.UnsetMaximized;
 begin
   SendRequest(10);
+end;
+
+procedure TXdgToplevel.SetFullscreen(Output: TWaylandObject);
+var
+  W: TWlWriter;
+begin
+  W.Reset;
+  if Output = nil then
+    W.WriteObject(0)              { no preferred output: compositor chooses }
+  else
+    W.WriteObject(Output.Id);
+  SendRequest(11, W);             { xdg_toplevel.set_fullscreen }
+end;
+
+procedure TXdgToplevel.UnsetFullscreen;
+begin
+  SendRequest(12);
 end;
 
 procedure TXdgToplevel.SetMinimized;

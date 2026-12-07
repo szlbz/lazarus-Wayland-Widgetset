@@ -582,16 +582,40 @@ end;
 
 procedure TCDWidgetSet.WLHandleKeyboardEnter(Sender: TWaylandKeyboard;
   Serial: LongWord; Surface: TWaylandSurface);
+var
+  FocusedForm: TCustomForm;
 begin
   FWlKeyboardFocus := WLFindWindowBySurface(Surface);
   if WaylandTrace then Trace(' input',
     Format('keyboard ENTER surface=%p focus=%p',
       [Pointer(Surface), Pointer(FWlKeyboardFocus)]));
+  { The compositor gave our toplevel keyboard focus. Tell the LCL:
+    1. LM_ACTIVATE/WA_ACTIVE keeps TCustomForm.FActive in sync and
+       raises Application.OnActivate.
+    2. LM_SETFOCUS lets TCustomForm.WndProc route focus to its
+       ActiveControl, which runs SetFocusedControl ->
+       Screen.SetFocusedForm -> CM_ACTIVATE -> FormActivate.
+       Without this the LCL form never becomes active. }
+  if (FWlKeyboardFocus <> nil) and (FWlKeyboardFocus.LCLForm <> nil) then
+  begin
+    FocusedForm := FWlKeyboardFocus.LCLForm;
+    LCLSendActivateMsg(FocusedForm, WA_ACTIVE, False);
+    FocusedForm.Perform(LM_SETFOCUS, 0, 0);
+  end;
 end;
 
 procedure TCDWidgetSet.WLHandleKeyboardLeave(Sender: TWaylandKeyboard;
   Serial: LongWord; Surface: TWaylandSurface);
+var
+  FocusedForm: TCustomForm;
 begin
+  { Deactivate before dropping the focus reference. }
+  if (FWlKeyboardFocus <> nil) and (FWlKeyboardFocus.LCLForm <> nil) then
+  begin
+    FocusedForm := FWlKeyboardFocus.LCLForm;
+    LCLSendActivateMsg(FocusedForm, WA_INACTIVE, False);
+    FocusedForm.Perform(LM_KILLFOCUS, 0, 0);
+  end;
   FWlKeyboardFocus := nil;
   { Drop any held modifier state so we don't leak into the next focus. }
   FWlShiftHeld := False;
@@ -1526,8 +1550,12 @@ end;
 procedure TCDWidgetSet.WLHandleToplevelConfigure(Sender: TXdgToplevel;
   W, H: LongInt; const States: array of LongWord);
 var
-  i: Integer;
+  i, j: Integer;
   WI: TWaylandWindowInfo;
+  IsFullscreen: Boolean;
+const
+  { xdg_shell: 1=maximized, 2=fullscreen, 3=resizing, 4=activated. }
+  XDG_TOPLEVEL_STATE_FULLSCREEN = 2;
 begin
   if (W <= 0) or (H <= 0) then Exit;
   if WaylandTrace then
@@ -1537,6 +1565,29 @@ begin
     WI := TWaylandWindowInfo(FWlWindowList[i]);
     if (WI <> nil) and (WI.Toplevel = Sender) then
     begin
+      IsFullscreen := False;
+      for j := 0 to Length(States) - 1 do
+        if States[j] = XDG_TOPLEVEL_STATE_FULLSCREEN then
+        begin
+          IsFullscreen := True;
+          Break;
+        end;
+      { Track the fullscreen state: while the compositor reports FULLSCREEN
+        the CSD title strip is suppressed, exactly like the maximized case,
+        so the configured surface height maps fully to the client area. }
+      if IsFullscreen and not WI.Fullscreen then
+      begin
+        WI.Fullscreen := True;
+        WI.SavedDecorHeight := WI.DecorHeight;
+        WI.DecorHeight := 0;
+        WI.PendingDraw := True;
+      end
+      else if not IsFullscreen and WI.Fullscreen then
+      begin
+        WI.Fullscreen := False;
+        WI.DecorHeight := WI.SavedDecorHeight;
+        WI.PendingDraw := True;
+      end;
       if WI.LCLForm <> nil then
       begin
         Dec(H, WI.DecorHeight + WI.MenuHeight);

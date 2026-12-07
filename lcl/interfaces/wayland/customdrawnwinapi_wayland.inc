@@ -325,17 +325,46 @@ function CDWLFindAnyFont: string;
   function FirstTtfIn(const Dir: string): string;
   var
     SR: TSearchRec;
+    R, I: Integer;
+    Base: string;
+    SubDirs: TStringList;
   begin
     Result := '';
-    if not DirectoryExists(Dir) then Exit;
-    if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.ttf',
-                 faAnyFile, SR) = 0 then
+    Base := IncludeTrailingPathDelimiter(Dir);
+    if not DirectoryExists(Base) then Exit;
+    { First the plain .ttf files in this directory itself ... }
+    R := FindFirst(Base + '*.ttf', faAnyFile, SR);
+    if R = 0 then
     begin
       try
-        Result := IncludeTrailingPathDelimiter(Dir) + SR.Name;
+        Result := Base + SR.Name;
       finally
         FindClose(SR);
       end;
+      Exit;
+    end;
+    { ... then recurse into the subdirectories in sorted order.  Users
+      typically drop fonts into /usr/share/fonts/truetype/manual/ or
+      another nested folder; the old one-level scan never looked inside
+      and reported "no .ttf font found" although a font was installed. }
+    SubDirs := TStringList.Create;
+    try
+      SubDirs.Sorted := True;
+      R := FindFirst(Base + '*', faDirectory, SR);
+      while R = 0 do
+      begin
+        if ((SR.Attr and faDirectory) <> 0) and
+           (SR.Name <> '.') and (SR.Name <> '..') then
+          SubDirs.Add(SR.Name);
+        R := FindNext(SR);
+      end;
+    finally
+      FindClose(SR);
+    end;
+    for I := 0 to SubDirs.Count - 1 do
+    begin
+      Result := FirstTtfIn(Base + SubDirs[I]);
+      if Result <> '' then Break;
     end;
   end;
 
@@ -1175,6 +1204,64 @@ begin
     activation token from recent user input. Arbitrary focus stealing is
     intentionally not available on Wayland. }
   Result := 0;
+end;
+
+{ TCustomForm.SetWindowState and TCustomForm.Show route here with
+  ShowCommands[WindowState]: SW_SHOWNORMAL / SW_MINIMIZE / SW_SHOWMAXIMIZED /
+  SW_SHOWFULLSCREEN. This is what makes the standard
+  "WindowState := wsFullScreen" work. Fullscreen goes through
+  xdg_toplevel.set_fullscreen; the compositor answers with a configure
+  event whose FULLSCREEN state bit zeroes the CSD strip and resizes the
+  surface to the output (see WLHandleToplevelConfigure). }
+function TCDWidgetSet.ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean;
+var
+  WI: TWaylandWindowInfo;
+begin
+  Result := False;
+  if hWnd = 0 then Exit;
+  WI := TWaylandWindowInfo(hWnd);
+  if WI = nil then Exit;
+
+  case nCmdShow of
+    SW_SHOWFULLSCREEN:
+      if (WI.Toplevel <> nil) and not WI.Fullscreen then
+      begin
+        WI.Toplevel.SetFullscreen(nil);
+        Result := True;
+      end;
+
+    { SW_MAXIMIZE is the same value (3), so only one label may appear here. }
+    SW_SHOWMAXIMIZED:
+      if (WI.Toplevel <> nil) and not WI.Maximized then
+      begin
+        WI.Maximized := True;
+        WI.Toplevel.SetMaximized;
+        Result := True;
+      end;
+
+    SW_RESTORE, SW_SHOWNORMAL:
+      if WI.Toplevel <> nil then
+      begin
+        if WI.Fullscreen then
+        begin
+          WI.Toplevel.UnsetFullscreen;
+          Result := True;
+        end
+        else if WI.Maximized then
+        begin
+          WI.Maximized := False;
+          WI.Toplevel.UnsetMaximized;
+          Result := True;
+        end;
+      end;
+
+    SW_MINIMIZE:
+      if WI.Toplevel <> nil then
+      begin
+        WI.Toplevel.SetMinimized;
+        Result := True;
+      end;
+  end;
 end;
 
 function TCDWidgetSet.ScreenToClient(Handle: HWND; var P: TPoint): Integer;
