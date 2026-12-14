@@ -2055,7 +2055,7 @@ procedure TCDEdit.DoManageVisibleTextStart;
 var
   lVisibleText, lLineText: String;
   lVisibleTextCharCount: Integer;
-  lAvailableWidth, lMaxStartY, lVisibleLines: Integer;
+  lAvailableWidth, lMaxStartY, lVisibleLines, lMaxStartX: Integer;
   i, lAcc: Integer;
 begin
   // Moved to the left and we need to adjust the text start
@@ -2073,6 +2073,12 @@ begin
     full Width let the caret scroll into the strip hidden under the bar. }
   if FEditState.VertBarVisible then
     Dec(lAvailableWidth, CD_SCROLLBAR_WIDTH);
+  { The enclosing drawer can reserve room inside this control -- DrawComboBox
+    sets RightTextMargin to the drop-down button width before painting the
+    edit. DrawEdit now honours it, so the caret must too, otherwise the
+    visible-window calculation keeps one button-width more text "visible"
+    than is actually drawn and the caret scrolls under the button. }
+  Dec(lAvailableWidth, FEditState.RightTextMargin);
   if lAvailableWidth < 1 then lAvailableWidth := 1;
   { Measure glyph by glyph. Canvas.TextFitInfo goes through the widgetset's
     GetTextExtentExPoint, which for this backend returns a useless count (see
@@ -2089,9 +2095,17 @@ begin
   end;
   if lVisibleTextCharCount < 1 then lVisibleTextCharCount := 1;
   FEditState.VisibleTextStart.X := Max(FEditState.CaretPos.X-lVisibleTextCharCount+1, FEditState.VisibleTextStart.X);
-  if FEditState.MaxVisibleTextStartX > 0 then
-    FEditState.VisibleTextStart.X := Min(FEditState.VisibleTextStart.X,
-                                        FEditState.MaxVisibleTextStartX);
+  { Cap the left edge from the CURRENT line, not from MaxVisibleTextStartX:
+    that field is published by DrawEdit and therefore still describes the
+    text as it was at the previous paint. Typing one character then scrolled
+    the window one character too few, so the fresh glyph stayed clipped
+    outside the text area and only appeared after the next key press (the
+    "last character shows up late" bug in Edit and in the grid's in-place
+    editor). Same formula as DrawEdit uses, so both agree. }
+  lMaxStartX := UTF8Length(lLineText) - lVisibleTextCharCount + 1;
+  if lMaxStartX < 1 then lMaxStartX := 1;
+  if FEditState.VisibleTextStart.X > lMaxStartX then
+    FEditState.VisibleTextStart.X := lMaxStartX;
   if FEditState.VisibleTextStart.X < 1 then
     FEditState.VisibleTextStart.X := 1;
 
