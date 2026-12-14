@@ -24,6 +24,7 @@ uses
   {$IFDEF UNIX}{$IFDEF UseCThreads}
   cthreads,
   {$ENDIF}{$ENDIF}
+  wl_envcheck,  { must precede Interfaces: LCL connects to Wayland on init }
   Interfaces,
   Forms,
   SysUtils, LCLProc, LCLType,
@@ -105,6 +106,26 @@ begin
     BoolToStr(FileExists(SocketPath), True));
 end;
 
+{ The definitive pre-flight check runs in wl_envcheck's initialization,
+  before LCL's Interfaces unit touches the compositor. This duplicated check
+  only adds a timestamped ENV_OK line to the diagnostic log once the log is
+  active; it cannot be the primary guard because by this point WidgetSet
+  initialization has already happened. }
+procedure LogWaylandEnvironmentOK;
+var
+  RuntimeDir, DisplayName, SocketPath: string;
+begin
+  DisplayName := GetEnvironmentVariable('WAYLAND_DISPLAY');
+  if DisplayName[1] = '/' then
+    SocketPath := DisplayName
+  else
+  begin
+    RuntimeDir := GetEnvironmentVariable('XDG_RUNTIME_DIR');
+    SocketPath := IncludeTrailingPathDelimiter(RuntimeDir) + DisplayName;
+  end;
+  Diag('ENV_OK=Wayland socket=' + SocketPath);
+end;
+
 procedure DiagFont;
 var
   LF: TLogFont;
@@ -129,6 +150,7 @@ begin
   InitDiagLog;
   Diag('STAGE=program-start');
   DiagEnvironment;
+  LogWaylandEnvironmentOK;
   Diag('STAGE=before Initialize');
   Application.Initialize;
   Diag('STAGE=after Initialize');

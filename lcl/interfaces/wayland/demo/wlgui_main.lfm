@@ -12,6 +12,28 @@ object DemoForm: TDemoForm
   Position = poScreenCenter
   LCLVersion = '4.8.0.0'
   OnActivate = FormActivate
+  object LabelPalette: TLabel
+    Left = 760
+    Height = 24
+    Top = 14
+    Width = 60
+    Caption = '配色：'
+  end
+  object PaletteCombo: TComboBox
+    Left = 820
+    Height = 32
+    Top = 8
+    Width = 200
+    Items.Strings = (
+      '浅色蓝'
+      '深色'
+      '暖灰'
+      '森林绿'
+      '紫罗兰'
+      '琥珀')
+    ItemIndex = 0
+    OnChange = PaletteComboChange
+  end
   object Label1: TLabel
     Left = 27
     Height = 24

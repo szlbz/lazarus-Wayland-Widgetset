@@ -254,7 +254,12 @@ var
   BtnRect: TRect;
   TitleBG: TFPColor;
   MenuTop, MenuX, MenuIdx, MenuW, MenuTextTop, MenuTextH: LongInt;
+  lPal: TCDColorPalette;
+  lBack, lLine, lHot, lText: TFPColor;
+  lTitleBG, lTitleBtn, lTitleText, lTitleLine: TFPColor;
+  lRGB: LongWord;
   MenuCap: string;
+  lFocusPos: TPoint;
   {$IFDEF WLDIAG_TEXTSHAKE}
   DiagPaintBefore: LongInt;
   DiagTextBefore: LongInt;
@@ -412,19 +417,27 @@ begin
         WI.CloseBtnRect := Rect(0, 0, 0, 0);
       end;
 
-      { Title bar: a light grey, deliberately a shade lighter than the
-        window button faces so the three buttons read as separate
-        controls instead of merging into the strip. }
-      TitleBG.Red := $F0F0;
-      TitleBG.Green := $F0F0;
-      TitleBG.Blue := $F0F0;
-      TitleBG.Alpha := $FFFF;
-      FullCanvas.Brush.FPColor := TitleBG;
+      { CSD title strip is derived from the form's own face colour, darkened
+        slightly so the bar stays distinguishable from the client area, while
+        still following the active palette. ActiveCaption / HeaderBg was a
+        different tint and made the bar look unrelated to the window. }
+      lPal := GetDefaultDrawer().FallbackPalette;
+      if CDWidgetSet.FWlKeyboardFocus = WI then
+        lTitleText := TColorToFPColor(TColor(ColorToRGB(lPal.CaptionText)))
+      else
+        lTitleText := TColorToFPColor(TColor(ColorToRGB(lPal.InactiveCaptionText)));
+      lRGB := ColorToRGB(lPal.Form);
+      lRGB := RGBToColor(
+        Byte(Round(Red(lRGB) * 0.94)),
+        Byte(Round(Green(lRGB) * 0.94)),
+        Byte(Round(Blue(lRGB) * 0.94)));
+      lTitleBG := TColorToFPColor(TColor(lRGB));
+      lRGB := ColorToRGB(lPal.BtnFace);
+      lTitleBtn := TColorToFPColor(TColor(lRGB));
+      lTitleLine := lTitleText;
+      FullCanvas.Brush.FPColor := lTitleBG;
       FullCanvas.FillRect(0, 0, W, WI.DecorHeight);
-      TitleBG.Red := $D2D2;
-      TitleBG.Green := $D2D2;
-      TitleBG.Blue := $D2D2;
-      FullCanvas.Brush.FPColor := TitleBG;
+      FullCanvas.Brush.FPColor := lTitleBtn;
       FullCanvas.FillRect(WI.MinBtnRect);
       FullCanvas.FillRect(WI.MaxBtnRect);
       FullCanvas.FillRect(WI.CloseBtnRect);
@@ -445,12 +458,12 @@ begin
         the strip. Place the baseline so the glyph body is vertically
         centered in the title bar, in line with the buttons. }
       WLDualTextOut(FullCanvas, 8, (WI.DecorHeight + 10) div 2,
-        WI.LCLForm.Caption, FontPath, 9, colBlack);
+        WI.LCLForm.Caption, FontPath, 9, lTitleText);
 
       { Draw the three window buttons as vector glyphs. The previous
         TextOut('-'/'+'/'X') approach relied on a 9pt font whose glyphs
         were nearly invisible against the light grey button faces. }
-      FullCanvas.Pen.FPColor := colBlack;
+      FullCanvas.Pen.FPColor := lTitleLine;
       FullCanvas.Pen.Width := 1;
       { Minimize: horizontal rule centered in the face. }
       BtnRect := WI.MinBtnRect;
@@ -504,11 +517,18 @@ begin
     if WI.MenuHeight > 0 then
     begin
       MenuTop := WI.DecorHeight;
-      TitleBG.Red := $ECEC;
-      TitleBG.Green := $ECEC;
-      TitleBG.Blue := $ECEC;
-      TitleBG.Alpha := $FFFF;
-      FullCanvas.Brush.FPColor := TitleBG;
+      { Palette-driven strip: fixed light-theme literals left the menu bar
+        white after a runtime switch to a dark palette. }
+      lPal := GetDefaultDrawer().FallbackPalette;
+      lRGB := ColorToRGB(lPal.MenuBar);
+      lBack := TColorToFPColor(TColor(lRGB));
+      lRGB := ColorToRGB(lPal.BtnShadow);
+      lLine := TColorToFPColor(TColor(lRGB));
+      lRGB := ColorToRGB(lPal.MenuHighlight);
+      lHot := TColorToFPColor(TColor(lRGB));
+      lRGB := ColorToRGB(lPal.MenuText);
+      lText := TColorToFPColor(TColor(lRGB));
+      FullCanvas.Brush.FPColor := lBack;
       FullCanvas.FillRect(0, MenuTop, W, MenuTop + WI.MenuHeight);
 
       FillChar(LF, SizeOf(LF), 0);
@@ -532,14 +552,7 @@ begin
           menu bar reacts to hover. }
         if MenuIdx = WI.HoverMenuIndex then
         begin
-          { TFPColor carries 16 bit per channel, so an 8 bit $CC has to
-            be written as $CCCC. Writing the raw 8 bit value here paints
-            an almost black entry. }
-          TitleBG.Red := $CCCC;
-          TitleBG.Green := $E8E8;
-          TitleBG.Blue := $FFFF;
-          TitleBG.Alpha := $FFFF;
-          FullCanvas.Brush.FPColor := TitleBG;
+          FullCanvas.Brush.FPColor := lHot;
           FullCanvas.FillRect(WI.MenuRects[MenuIdx]);
         end;
         { Baseline, not a line box: centring the ascent inside the strip
@@ -547,17 +560,35 @@ begin
           resolves 'default' to. }
         MenuTextTop := (WI.MenuHeight - MenuTextH) div 2 + MenuAscent;
         WLDualTextOut(FullCanvas, MenuX + 10, MenuTop + MenuTextTop,
-          MenuCap, FontPath, MulDiv(MenuFontPx, 72, 96), colBlack);
+          MenuCap, FontPath, MulDiv(MenuFontPx, 72, 96), lText);
         MenuX := MenuX + MenuW;
       end;
 
-      TitleBG.Red := $C8C8;
-      TitleBG.Green := $C8C8;
-      TitleBG.Blue := $C8C8;
-      FullCanvas.Pen.FPColor := TitleBG;
+      FullCanvas.Pen.FPColor := lLine;
       FullCanvas.Pen.Width := 1;
       FullCanvas.Line(0, MenuTop + WI.MenuHeight - 1,
                       W, MenuTop + WI.MenuHeight - 1);
+    end;
+
+    { Keyboard (Tab) focus ring for a standard LCL button. Such buttons
+      paint themselves, so neither the drawer nor RenderWinControl sees
+      them; draw the ring onto the composited surface. }
+    if CDKeyboardNavFocus and (CDFocusedButton <> nil) and
+       (GetParentForm(CDFocusedButton) = WI.LCLForm) and
+       CDFocusedButton.Visible and CDFocusedButton.Enabled then
+    begin
+      lFocusPos := FindControlPositionRelativeToTheForm(CDFocusedButton);
+      FullCanvas.Clipping := False;
+      FullCanvas.Pen.Style := psSolid;
+      { TColor is $00BBGGRR: $000A84FF is an orange accent ring. }
+      FullCanvas.Pen.FPColor := TColorToFPColor($000A84FF);
+      FullCanvas.Pen.Width := 2;
+      FullCanvas.Brush.Style := bsClear;
+      FullCanvas.Rectangle(lFocusPos.X,
+        WI.DecorHeight + WI.MenuHeight + lFocusPos.Y,
+        lFocusPos.X + CDFocusedButton.Width,
+        WI.DecorHeight + WI.MenuHeight + lFocusPos.Y + CDFocusedButton.Height);
+      FullCanvas.Pen.Width := 1;
     end;
 
     { Compose the shadow ring around the client image. A Wayland client can

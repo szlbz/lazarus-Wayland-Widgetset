@@ -1,4 +1,4 @@
-{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+{ Local modifications by Qiufeng, DRM/KMS Widgetset Maintainer (QQ: 315795176),
   2026-12-01. Upstream original copyright stays with its respective authors.
   See docs/04-Source-Provenance-and-Acknowledgment.md. }
 {
@@ -33,7 +33,12 @@ uses
   customdrawncontrols, LCLProc,
   // Widgetset
   WSProc, WSStdCtrls, WSLCLClasses, CustomDrawnWsControls, customdrawnproc,
-  customdrawnprivate;
+  customdrawnprivate, customdrawndrawers;
+
+{ Height of the caption band at the top of a group box, including a small
+  gap.  Shared with the radio/check group CreateHandle in
+  CustomDrawnWSExtCtrls, which applies it as first-child BorderSpacing.Top. }
+function GroupCaptionInset(AWinControl: TWinControl): Integer;
 
 type
 
@@ -57,9 +62,9 @@ type
   published
     class function  CreateHandle(const AWinControl: TWinControl;
       const AParams: TCreateParams): TLCLHandle; override;
-{    class function GetDefaultClientRect(const AWinControl: TWinControl;
+    class function GetDefaultClientRect(const AWinControl: TWinControl;
              const aLeft, aTop, aWidth, aHeight: integer; var aClientRect: TRect
-             ): boolean; override;}
+             ): boolean; override;
     class procedure ShowHide(const AWinControl: TWinControl); override;
   end;
 
@@ -183,6 +188,12 @@ type
     class procedure Cut(const ACustomEdit: TCustomEdit); override;
     class procedure Copy(const ACustomEdit: TCustomEdit); override;
     class procedure Paste(const ACustomEdit: TCustomEdit); override;
+    { Required for a Memo: the inherited implementation rebuilds the whole
+      Text from a single offset, which for multi-line text splices at the
+      wrong line (and, with the old column-based SelStart, into line 1).
+      Delegate to the control, which works in line/column. }
+    class procedure SetSelText(const ACustomEdit: TCustomEdit;
+      const NewSelText: string); override;
 
 {  class procedure SetBiDiMode(const AWinControl: TWinControl; UseRightToLeftAlign, UseRightToLeftReading, UseRightToLeftScrollBar : Boolean); override;
   class procedure SetBorderStyle(const AWinControl: TWinControl; const ABorderStyle: TBorderStyle); override;
@@ -240,8 +251,29 @@ type
     class procedure AppendText(const ACustomMemo: TCustomMemo; const AText: string); override;
     class function GetStrings(const ACustomMemo: TCustomMemo): TStrings; override;
     class procedure FreeStrings(var AStrings: TStrings); override;
+    { TCustomMemo.ScrollBars is forwarded here, so the drawer knows whether a
+      horizontal bar is allowed. It used to be a no-op, which is why a memo
+      with text wider than its viewport never showed a horizontal bar. }
+    class procedure SetScrollbars(const ACustomMemo: TCustomMemo;
+      const NewScrollbars: TScrollStyle); override;
+    { TWSCustomMemo descends from TWSCustomEdit, NOT from TCDWSCustomEdit,
+      so the overrides above are invisible here and the base class rebuilt the
+      whole Text on every paste. Forward explicitly. }
+    class procedure SetSelText(const ACustomEdit: TCustomEdit;
+      const NewSelText: string); override;
+    { Same reason: selection and caret access have to be forwarded, otherwise
+      TCustomMemo.SetCaretPos silently did nothing (base class is empty) and
+      every paste landed on line 1. }
+    class function GetCaretPos(const ACustomEdit: TCustomEdit): TPoint; override;
+    class procedure SetCaretPos(const ACustomEdit: TCustomEdit;
+      const NewPos: TPoint); override;
+    class function GetSelStart(const ACustomEdit: TCustomEdit): integer; override;
+    class procedure SetSelStart(const ACustomEdit: TCustomEdit;
+      NewStart: integer); override;
+    class function GetSelLength(const ACustomEdit: TCustomEdit): integer; override;
+    class procedure SetSelLength(const ACustomEdit: TCustomEdit;
+      NewLength: integer); override;
 {    class procedure SetAlignment(const ACustomEdit: TCustomEdit; const AAlignment: TAlignment); override;
-    class procedure SetScrollbars(const ACustomMemo: TCustomMemo; const NewScrollbars: TScrollStyle); override;
     class procedure SetWantReturns(const ACustomMemo: TCustomMemo; const NewWantReturns: boolean); override;
     class procedure SetWantTabs(const ACustomMemo: TCustomMemo; const NewWantTabs: boolean); override;
     class procedure SetWordWrap(const ACustomMemo: TCustomMemo; const NewWordWrap: boolean); override;}
@@ -371,6 +403,47 @@ type
 
 implementation
 
+var
+  { Caption half-height cache for GetDefaultClientRect, keyed by the pixel
+    height of the group box font (see TCDWSCustomGroupBox). }
+  GBCaptionMiddleCacheH: Integer = -1;
+  GBCaptionMiddleCacheM: Integer = 0;
+
+{ Height of the band occupied by a group box caption.  The caption is painted
+  centred on the frame's top line, so the frame begins half a glyph box below
+  the control's top edge; the band itself is one whole glyph box, which puts
+  the first row just under the caption's descender.
+  ChildSizing starts its first row at the client origin, so a TRadioGroup /
+  TCheckGroup has to reserve this band on its first child; the control's own
+  Height is not changed. }
+function GroupCaptionInset(AWinControl: TWinControl): Integer;
+var
+  lFontH, lMiddle: Integer;
+begin
+  lFontH := Abs(AWinControl.Font.Height);
+  if lFontH = 0 then lFontH := 12;
+  if GBCaptionMiddleCacheH = lFontH then
+    lMiddle := GBCaptionMiddleCacheM
+  else
+  begin
+    lMiddle := 0;
+    if Assigned(CDWLCaptionMiddleProc) then
+      lMiddle := CDWLCaptionMiddleProc(lFontH);
+    if lMiddle = 0 then lMiddle := lFontH div 2;
+    if lMiddle = 0 then lMiddle := 6;
+    GBCaptionMiddleCacheH := lFontH;
+    GBCaptionMiddleCacheM := lMiddle;
+  end;
+  Result := lMiddle * 2;
+end;
+
+{ The frame is painted down to the control's last pixel row, so the client
+  area must stop short of it.  Without this inset the last row of a
+  TRadioGroup / TCheckGroup is laid out right onto the bottom border and its
+  text touches the line. }
+const
+  CDGroupFrameInset = 4;
+
 { A control which only paints a caption -- check box, radio button, static
   text -- must use the container's background. TWSButtonControl and
   TWSCustomStaticText answer clBtnFace in GetDefaultColor, and since forms
@@ -450,6 +523,56 @@ end;
 class procedure TCDWSCustomMemo.FreeStrings(var AStrings: TStrings);
 begin
   // Don't free it in the WS!
+end;
+
+class procedure TCDWSCustomMemo.SetScrollbars(const ACustomMemo: TCustomMemo;
+  const NewScrollbars: TScrollStyle);
+var
+  lCDControl: TCDIntfEdit;
+begin
+  if not WSCheckHandleAllocated(ACustomMemo, 'SetScrollbars') then Exit;
+  lCDControl := TCDIntfEdit(TCDWinControl(ACustomMemo.Handle).CDControl);
+  if lCDControl = nil then Exit;
+  lCDControl.SetScrollBars(NewScrollbars);
+end;
+
+class procedure TCDWSCustomMemo.SetSelText(const ACustomEdit: TCustomEdit;
+  const NewSelText: string);
+begin
+  TCDWSCustomEdit.SetSelText(ACustomEdit, NewSelText);
+end;
+
+class function TCDWSCustomMemo.GetCaretPos(const ACustomEdit: TCustomEdit): TPoint;
+begin
+  Result := TCDWSCustomEdit.GetCaretPos(ACustomEdit);
+end;
+
+class procedure TCDWSCustomMemo.SetCaretPos(const ACustomEdit: TCustomEdit;
+  const NewPos: TPoint);
+begin
+  TCDWSCustomEdit.SetCaretPos(ACustomEdit, NewPos);
+end;
+
+class function TCDWSCustomMemo.GetSelStart(const ACustomEdit: TCustomEdit): integer;
+begin
+  Result := TCDWSCustomEdit.GetSelStart(ACustomEdit);
+end;
+
+class procedure TCDWSCustomMemo.SetSelStart(const ACustomEdit: TCustomEdit;
+  NewStart: integer);
+begin
+  TCDWSCustomEdit.SetSelStart(ACustomEdit, NewStart);
+end;
+
+class function TCDWSCustomMemo.GetSelLength(const ACustomEdit: TCustomEdit): integer;
+begin
+  Result := TCDWSCustomEdit.GetSelLength(ACustomEdit);
+end;
+
+class procedure TCDWSCustomMemo.SetSelLength(const ACustomEdit: TCustomEdit;
+  NewLength: integer);
+begin
+  TCDWSCustomEdit.SetSelLength(ACustomEdit, NewLength);
 end;
 
 class procedure TCDWSCustomMemo.ShowHide(const AWinControl: TWinControl);
@@ -537,49 +660,33 @@ begin
 end;
 
 class procedure TCDWSScrollBar.SetParams(const AScrollBar: TCustomScrollBar);
-{var
-  QtScrollBar: TQtScrollBar;   }
+var
+  CDIntf: TCDIntfScrollBar;
 begin
-{  if not WSCheckHandleAllocated(AScrollBar, 'SetParams') then
-    Exit;
-  QtScrollBar := TQtScrollBar(AScrollBar.Handle);
+  { The CustomDrawn scrollbar keeps its own Min/Max/PageSize/Position and
+    draws from them; the LCL TScrollBar never pushes them by itself.  Without
+    this the bar kept its constructor defaults -- a vertical, 0..100 bar --
+    whatever the application asked for, and SetKind alone could not fix it
+    because the LCL only calls SetKind when Kind actually changes (a
+    TScrollBar is born sbHorizontal, so setting that value is a no-op). }
+  if not WSCheckHandleAllocated(AScrollBar, 'SetParams') then Exit;
+  CDIntf := TCDIntfScrollBar(TCDWinControl(AScrollBar.Handle).CDControl);
+  if CDIntf = nil then Exit;
 
-  QtScrollBar.BeginUpdate;
-  try
-    if (QtScrollBar.getMin <> AScrollBar.Min) or
-      (QtScrollBar.getMax <> AScrollbar.Max) then
-      QtScrollBar.setRange(AScrollBar.Min, AScrollBar.Max);
-    if QtScrollBar.getPageStep <> AScrollBar.PageSize then
-    begin
-      QtScrollBar.setPageStep(AScrollBar.PageSize);
-      QtScrollBar.setSingleStep((AScrollBar.PageSize div 6) + 1);
-    end;
-    if QtScrollbar.getValue <> AScrollBar.Position then
-      QtScrollBar.setValue(AScrollBar.Position);
-
-    case AScrollBar.Kind of
-      sbHorizontal:
-      begin
-        if QtScrollBar.getOrientation <> QtHorizontal then
-          QtScrollBar.SetOrientation(QtHorizontal);
-        if QtScrollBar.getInvertedAppereance then
-          QtScrollBar.setInvertedAppereance(False);
-        if QtScrollbar.getInvertedControls then
-          QtScrollBar.setInvertedControls(False);
-      end;
-      sbVertical:
-      begin
-        if QtScrollBar.getOrientation <> QtVertical then
-          QtScrollBar.SetOrientation(QtVertical);
-        if QtScrollBar.getInvertedAppereance then
-          QtScrollBar.setInvertedAppereance(False);
-        if not QtScrollbar.getInvertedControls then
-          QtScrollBar.setInvertedControls(True);
-      end;
-    end;
-  finally
-    QtScrollbar.EndUpdate;
-  end;}
+  CDIntf.Min := AScrollBar.Min;
+  CDIntf.Max := AScrollBar.Max;
+  CDIntf.PageSize := AScrollBar.PageSize;
+  if AScrollBar.Position < AScrollBar.Min then
+    CDIntf.Position := AScrollBar.Min
+  else if AScrollBar.Position > AScrollBar.Max then
+    CDIntf.Position := AScrollBar.Max
+  else
+    CDIntf.Position := AScrollBar.Position;
+  case AScrollBar.Kind of
+    sbHorizontal: CDIntf.Kind := sbHorizontal;
+    sbVertical:   CDIntf.Kind := sbVertical;
+  end;
+  CDIntf.Invalidate;
 end;
 
 class procedure TCDWSScrollBar.ShowHide(const AWinControl: TWinControl);
@@ -594,6 +701,9 @@ begin
   begin
     InjectCDControl(AWinControl, lCDWinControl.CDControl);
     lCDWinControl.CDControlInjected := True;
+    { Seed the freshly injected bar from the LCL control: properties that
+      already hold their default value never trigger a SetParams call. }
+    SetParams(TCustomScrollBar(AWinControl));
   end;
 end;
 
@@ -615,28 +725,7 @@ begin
   lCDWinControl := TCDWinControl(Result);
 end;
 
-(*class function TCDWSCustomGroupBox.GetDefaultClientRect(
-  const AWinControl: TWinControl; const aLeft, aTop, aWidth, aHeight: integer;
-  var aClientRect: TRect): boolean;
-var
-  dx, dy: integer;
-begin
-  Result:=false;
-  if AWinControl.HandleAllocated then
-  begin
-  end else
-  begin
-    dx := QStyle_pixelMetric(QApplication_style(), QStylePM_LayoutLeftMargin) +
-          QStyle_pixelMetric(QApplication_style(), QStylePM_LayoutRightMargin);
-    dy := QStyle_pixelMetric(QApplication_style(), QStylePM_LayoutTopMargin) +
-          QStyle_pixelMetric(QApplication_style(), QStylePM_LayoutBottomMargin);
 
-    aClientRect:=Rect(0,0,
-                 Max(0, aWidth - dx),
-                 Max(0, aHeight - dy));
-    Result:=true;
-  end;
-end;*)
 
 class procedure TCDWSCustomGroupBox.ShowHide(const AWinControl: TWinControl);
 var
@@ -650,224 +739,35 @@ begin
 //    CreateCDControl(AWinControl, lCDWinControl.CDControl);
 end;
 
-(*{ TCDWSCustomComboBox }
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomComboBox.CreateHandle
-  Params:  None
-  Returns: Nothing
-
-  Allocates memory and resources for the control and shows it
- ------------------------------------------------------------------------------}
-class function TCDWSCustomComboBox.CreateHandle(const AWinControl: TWinControl;
-  const AParams: TCreateParams): TLCLHandle;
-var
-  QtComboBox: TQtComboBox;
-  ItemIndex: Integer;
-  Text: String;
+{ The group box caption straddles the top frame line -- half of the glyph
+  box above it, half below -- so the caption occupies the top of the control
+  rect, roughly [0 .. 2*CaptionMiddle]. The LCL lays out the radio buttons of
+  a TRadioGroup over this client rect, so without an inset the first item is
+  drawn straight through the caption text. Report a client area that starts
+  below the caption, like the GTK2 widgetset does for GtkFrame. }
+class function TCDWSCustomGroupBox.GetDefaultClientRect(
+  const AWinControl: TWinControl; const aLeft, aTop, aWidth, aHeight: integer;
+  var aClientRect: TRect): boolean;
 begin
-  QtComboBox := TQtComboBox.Create(AWinControl, AParams);
-
-  // create our FList helper
-  QtComboBox.FList := TQtComboStrings.Create(AWinControl, QtComboBox);
-  QtComboBox.setMaxVisibleItems(TCustomComboBox(AWinControl).DropDownCount);
-
-  // load combo data imediatelly and set LCLs itemIndex and Text otherwise
-  // qt will set itemindex to 0 if lcl itemindex = -1.
-  ItemIndex := TCustomComboBox(AWinControl).ItemIndex;
-  Text := TCustomComboBox(AWinControl).Text;
-  QtComboBox.FList.Assign(TCustomComboBox(AWinControl).Items);
-  QtComboBox.setCurrentIndex(ItemIndex);
-  QtComboBox.setText(GetUTF8String(Text));
-  QtComboBox.setEditable(AParams.Style and CBS_DROPDOWN <> 0);
-
-  QtComboBox.AttachEvents;
-  QtComboBox.OwnerDrawn := (AParams.Style and CBS_OWNERDRAWFIXED <> 0) or
-    (AParams.Style and CBS_OWNERDRAWVARIABLE <> 0);
-
-  Result := TLCLHandle(QtComboBox);
+  { ClientRect is relative to the control: origin (0,0).  Using
+    Bounds(aLeft, aTop, ...) here made Right/Bottom carry the control's
+    parent-relative position, and the LCL reads ClientWidth/ClientHeight
+    straight from Right/Bottom -- a TRadioGroup then handed each item the
+    inflated height and pushed the last one outside the frame. }
+  aClientRect := Rect(0, 0, aWidth, aHeight);
+  { Glyph box of the caption.  The LCL caches ClientWidth/Height from
+    Right/Bottom only, so a non-zero Top does not reach the layout engine;
+    TCDWSCustomRadioGroup/CreateHandle reserves the band on the first child
+    instead. }
+  Inc(aClientRect.Top, GroupCaptionInset(AWinControl));
+  { The frame's bottom line is painted on the control's last pixel row, so
+    keep the client above it -- a Bottom inset does reach the layout engine,
+    because ClientHeight is read from Bottom. }
+  Dec(aClientRect.Bottom, CDGroupFrameInset);
+  Result := True;
 end;
 
-class function TCDWSCustomComboBox.GetDroppedDown(
-  const ACustomComboBox: TCustomComboBox): Boolean;
-var
-  QtComboBox: TQtComboBox;
-begin
-  Result := False;
-  if not ACustomComboBox.HandleAllocated then
-    exit;
-  QtComboBox := TQtComboBox(ACustomComboBox.Handle);
-  Result := QtComboBox.getDroppedDown;
-end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomComboBox.GetItemIndex
-  Params:  None
-  Returns: The state of the control
- ------------------------------------------------------------------------------}
-class function TCDWSCustomComboBox.GetItemIndex(
-  const ACustomComboBox: TCustomComboBox): integer;
-var
-  QtComboBox: TQtComboBox;
-  WStr: WideString;
-  i: Integer;
-begin
-  Result := -1;
-  if not WSCheckHandleAllocated(ACustomComboBox, 'GetItemIndex') then
-    Exit;
-  QtComboBox := TQtComboBox(ACustomComboBox.Handle);
-  if QtComboBox.getEditable then
-  begin
-    WStr := QtComboBox.getText;
-    i := QComboBox_findText(QComboBoxH(QtComboBox.Widget), @WStr);
-    Result := i;
-  end else
-    Result := TQtComboBox(ACustomComboBox.Handle).currentIndex;
-end;
-
-class function TCDWSCustomComboBox.GetMaxLength(
-  const ACustomComboBox: TCustomComboBox): integer;
-var
-  LineEdit: TQtLineEdit;
-begin
-  LineEdit := TQtComboBox(ACustomComboBox.Handle).LineEdit;
-  if LineEdit <> nil then
-  begin
-    Result := LineEdit.getMaxLength;
-    if Result = QtMaxEditLength then
-      Result := 0;
-  end
-  else
-    Result := 0;
-end;
-
-class function TCDWSCustomComboBox.GetSelStart(const ACustomComboBox: TCustomComboBox): integer;
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-begin
-  Result := 0;
-  if not WSCheckHandleAllocated(ACustomComboBox, 'GetSelStart') then
-    Exit;
-
-  Widget := TQtWidget(ACustomComboBox.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    Result := QtEdit.getSelectionStart;
-end;
-
-class function TCDWSCustomComboBox.GetSelLength(const ACustomComboBox: TCustomComboBox): integer;
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-begin
-  Result := 0;
-  if not WSCheckHandleAllocated(ACustomComboBox, 'GetSelLength') then
-    Exit;
-
-  Widget := TQtWidget(ACustomComboBox.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    Result := QtEdit.getSelectionLength;
-end;
-
-class procedure TCDWSCustomComboBox.SetSelStart(const ACustomComboBox: TCustomComboBox;
-   NewStart: integer);
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-  ALength: Integer;
-begin
-  if not WSCheckHandleAllocated(ACustomComboBox, 'SetSelStart') then
-    Exit;
-
-  Widget := TQtWidget(ACustomComboBox.Handle);
-  ALength := GetSelLength(ACustomComboBox);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    QtEdit.setSelection(NewStart, ALength);
-end;
-
-class procedure TCDWSCustomComboBox.SetSelLength(
-  const ACustomComboBox: TCustomComboBox; NewLength: integer);
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-  AStart: Integer;
-begin
-  if not WSCheckHandleAllocated(ACustomComboBox, 'SetSelLength') then
-    Exit;
-
-  Widget := TQtWidget(ACustomComboBox.Handle);
-  AStart := GetSelStart(ACustomComboBox);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    QtEdit.setSelection(AStart, NewLength);
-end;
-
-class procedure TCDWSCustomComboBox.SetArrowKeysTraverseList(
-  const ACustomComboBox: TCustomComboBox; NewTraverseList: boolean);
-begin
-  {$note implement TCDWSCustomComboBox.SetArrowKeysTraverseList}
-end;
-
-class procedure TCDWSCustomComboBox.SetDropDownCount(
-  const ACustomComboBox: TCustomComboBox; NewCount: Integer);
-begin
-  TQtComboBox(ACustomComboBox.Handle).setMaxVisibleItems(NewCount);
-end;
-
-class procedure TCDWSCustomComboBox.SetDroppedDown(
-  const ACustomComboBox: TCustomComboBox; ADroppedDown: Boolean);
-var
-  QtComboBox: TQtComboBox;
-begin
-  QtComboBox := TQtComboBox(ACustomComboBox.Handle);
-  QtComboBox.setDroppedDown(ADroppedDown);
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomComboBox.SetItemIndex
-  Params:  None
-  Returns: The state of the control
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomComboBox.SetItemIndex(const ACustomComboBox: TCustomComboBox; NewIndex: integer);
-begin
-  TQtComboBox(ACustomComboBox.Handle).setCurrentIndex(NewIndex);
-end;
-
-class procedure TCDWSCustomComboBox.SetMaxLength(
-  const ACustomComboBox: TCustomComboBox; NewLength: integer);
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-  MaxLength: Integer;
-begin
-  if not WSCheckHandleAllocated(ACustomComboBox, 'SetMaxLength') then
-    Exit;
-
-  Widget := TQtWidget(ACustomComboBox.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-  begin
-    // qt doesn't accept -1
-    MaxLength := QtEdit.getMaxLength;
-    if (NewLength <= 0) or (NewLength > QtMaxEditLength) then
-      NewLength := QtMaxEditLength;
-    if NewLength <> MaxLength then
-      QtEdit.setMaxLength(NewLength);
-  end;
-end;
-
-class procedure TCDWSCustomComboBox.SetStyle(
-  const ACustomComboBox: TCustomComboBox; NewStyle: TComboBoxStyle);
-begin
-  TQtComboBox(ACustomComboBox.Handle).setEditable(NewStyle.HasEditBox);
-  TQtComboBox(ACustomComboBox.Handle).OwnerDrawn := NewStyle.IsOwnerDrawn;
-  // TODO: implement styles: csSimple
-  inherited SetStyle(ACustomComboBox, NewStyle);
-end;
-
-class procedure TCDWSCustomComboBox.Sort(
-  const ACustomComboBox: TCustomComboBox; AList: TStrings; IsSorted: boolean);
-begin
-  TQtComboStrings(AList).Sorted := IsSorted;
-end;*)
 
 { TCDWSCustomComboBox }
 
@@ -1571,18 +1471,7 @@ begin
   Result := TCDIntfEdit(lCDWinControl.CDControl).CaretPos;
 end;
 
-(*class function TCDWSCustomEdit.GetCanUndo(const ACustomEdit: TCustomEdit): Boolean;
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-begin
-  Result := False;
-  if not WSCheckHandleAllocated(ACustomEdit, 'GetCanUndo') then
-    Exit;
-  Widget := TQtWidget(ACustomEdit.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    Result := QtEdit.isUndoAvailable;
-end;*)
+
 
 class procedure TCDWSCustomEdit.SetCaretPos(const ACustomEdit: TCustomEdit;
   const NewPos: TPoint);
@@ -1594,49 +1483,7 @@ begin
   TCDIntfEdit(lCDWinControl.CDControl).CaretPos := NewPos;
 end;
 
-(*{------------------------------------------------------------------------------
-  Method: TCDWSCustomEdit.SetEchoMode
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomEdit.SetEchoMode(const ACustomEdit: TCustomEdit; NewMode: TEchoMode);
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-begin
-  if not WSCheckHandleAllocated(ACustomEdit, 'SetEchoMode') then
-    Exit;
 
-  Widget := TQtWidget(ACustomEdit.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-    QtEdit.setEchoMode(QLineEditEchoMode(Ord(NewMode)));
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomEdit.SetMaxLength
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomEdit.SetMaxLength(const ACustomEdit: TCustomEdit; NewLength: integer);
-var
-  Widget: TQtWidget;
-  QtEdit: IQtEdit;
-  MaxLength: Integer;
-begin
-  if not WSCheckHandleAllocated(ACustomEdit, 'SetMaxLength') then
-    Exit;
-
-  Widget := TQtWidget(ACustomEdit.Handle);
-  if Supports(Widget, IQtEdit, QtEdit) then
-  begin
-    // qt doesn't accept -1
-    MaxLength := QtEdit.getMaxLength;
-    if (NewLength <= 0) or (NewLength > QtMaxEditLength) then
-      NewLength := QtMaxEditLength;
-    if NewLength <> MaxLength then
-      QtEdit.setMaxLength(NewLength);
-  end;
-end;*)
 
 {------------------------------------------------------------------------------
   Method: TCDWSCustomEdit.SetReadOnly
@@ -1715,17 +1562,29 @@ end;
 class procedure TCDWSCustomEdit.Paste(const ACustomEdit: TCustomEdit);
 var
   S: string;
-  NewStart: Integer;
 begin
   if ACustomEdit.ReadOnly then Exit;
   S := Clipboard.AsText;
-  if S <> '' then
-  begin
-    NewStart := ACustomEdit.SelStart + UTF8Length(S);
-    ACustomEdit.SelText := S;     { replaces selection (or inserts at caret if none) }
-    ACustomEdit.SelStart := NewStart;
-    ACustomEdit.SelLength := 0;
-  end;
+  if S = '' then Exit;
+  { SelText is the only entry point that knows about selection replacement.
+    The control's SetSelText (see below) puts the caret after the inserted
+    text, so the old manual "SelStart := OldPos + Length(S)" is gone: it
+    counted a CRLF pair as two characters while Lines stores one, which
+    shifted the caret by one column per pasted line break. }
+  ACustomEdit.SelText := S;
+end;
+
+class procedure TCDWSCustomEdit.SetSelText(const ACustomEdit: TCustomEdit;
+  const NewSelText: string);
+var
+  lCDControl: TCDIntfEdit;
+begin
+  if not WSCheckHandleAllocated(ACustomEdit, 'SetSelText') then Exit;
+  lCDControl := TCDIntfEdit(TCDWinControl(ACustomEdit.Handle).CDControl);
+  if (lCDControl <> nil) and lCDControl.MultiLine then
+    lCDControl.DoSetSelText(NewSelText)
+  else
+    inherited SetSelText(ACustomEdit, NewSelText);
 end;
 
 

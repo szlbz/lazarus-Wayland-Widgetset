@@ -1,3 +1,6 @@
+{ Local modifications by Qiufeng, DRM/KMS Widgetset Maintainer (QQ: 315795176),
+  2026-12-01. Upstream original copyright stays with its respective authors.
+  See docs/04-Source-Provenance-and-Acknowledgment.md. }
 {
  *****************************************************************************
  *                           CustomDrawnWSComCtrls.pas                       *
@@ -24,10 +27,10 @@ interface
 uses
   // LCL
   SysUtils, Classes, Types, ComCtrls, Controls, LCLType, Graphics, StdCtrls,
-  LCLProc, LCLIntf, Forms, ImgList,
+  LCLProc, LCLIntf, Forms, ImgList, Calendar,
   customdrawncontrols, customdrawn_common,
   // Widgetset
-  WSProc, WSComCtrls, WSLCLClasses,
+  WSProc, WSComCtrls, WSLCLClasses, WSCalendar,
   // LCL-CustomDrawn
   customdrawnproc, customdrawnwscontrols, customdrawnprivate;
 
@@ -100,96 +103,176 @@ type
   published
   end;
 
-  { TCDWSCustomListView }
+  { TCDWSCustomListView -- the whole TListView implementation.
+
+    TCustomListView has no painting of its own: every visual detail is
+    delegated to the widgetset, so this class forwards the LCL item and
+    column model to the injected TCDListView (customdrawncontrols.pas)
+    and answers the geometry queries the LCL needs.  Almost all the
+    setters just invalidate: the painter reads the live TListItems.
+
+    The only state kept on this side is the owner-data (virtual) item
+    count, which the LCL reports through SetItemsCount because in that
+    mode it owns no TListItem objects at all. }
 
   TCDWSCustomListView = class(TWSCustomListView)
+  public
+    class procedure InjectCDControl(const AWinControl: TWinControl;
+      var ACDControlField: TCDControl);
   published
-{    class function CreateHandle(const AWinControl: TWinControl;
-     const AParams: TCreateParams): TLCLHandle; override;
+    class function  CreateHandle(const AWinControl: TWinControl;
+      const AParams: TCreateParams): TLCLHandle; override;
+    class procedure DestroyHandle(const AWinControl: TWinControl); override;
+    class procedure ShowHide(const AWinControl: TWinControl); override;
+    class procedure GetPreferredSize(const AWinControl: TWinControl;
+      var PreferredWidth, PreferredHeight: integer;
+      WithThemeSpace: Boolean); override;
+
+    // columns
     class procedure ColumnDelete(const ALV: TCustomListView; const AIndex: Integer); override;
-    class procedure ColumnInsert(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn); override;
-    class function  ColumnGetWidth(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn): Integer; override;
-    class procedure ColumnSetWidth(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AWidth: Integer); override;
-    class procedure ColumnSetVisible(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AVisible: Boolean); override;
-    class procedure ColumnSetAlignment(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AAlignment: TAlignment); override;
-    class procedure ColumnSetAutoSize(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AAutoSize: Boolean); override;
-    class procedure ColumnSetCaption(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const ACaption: String); override;
-    class procedure ColumnSetImage(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AImageIndex: Integer); override;
+    class function  ColumnGetWidth(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn): Integer; override;
+    class procedure ColumnInsert(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn); override;
+    class procedure ColumnMove(const ALV: TCustomListView; const AOldIndex,
+      ANewIndex: Integer; const AColumn: TListColumn); override;
+    class procedure ColumnSetAlignment(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AAlignment: TAlignment); override;
+    class procedure ColumnSetAutoSize(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AAutoSize: Boolean); override;
+    class procedure ColumnSetCaption(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const ACaption: String); override;
+    class procedure ColumnSetImage(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AImageIndex: Integer); override;
+    class procedure ColumnSetMaxWidth(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AMaxWidth: Integer); override;
+    class procedure ColumnSetMinWidth(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AMinWidth: integer); override;
+    class procedure ColumnSetWidth(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AWidth: Integer); override;
+    class procedure ColumnSetVisible(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const AVisible: Boolean); override;
+    class procedure ColumnSetSortIndicator(const ALV: TCustomListView; const AIndex: Integer;
+      const AColumn: TListColumn; const ASortIndicator: TSortIndicator); override;
 
-    class procedure ColumnSetMinWidth(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AMinWidth: integer); override;
-    class procedure ColumnMove(const ALV: TCustomListView; const AOldIndex, ANewIndex: Integer; const AColumn: TListColumn); override;
-
-
-    {items}
-    class procedure ItemInsert(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem); override;
+    // items
     class procedure ItemDelete(const ALV: TCustomListView; const AIndex: Integer); override;
-    class procedure ItemExchange(const ALV: TCustomListView; AItem: TListItem; const AIndex1, AIndex2: Integer); override;
-    class procedure ItemMove(const ALV: TCustomListView; AItem: TListItem; const AFromIndex, AToIndex: Integer); override;
-    class function  ItemGetChecked(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem): Boolean; override;
-    class procedure ItemSetChecked(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const AChecked: Boolean); override;
-    class function  ItemGetPosition(const ALV: TCustomListView; const AIndex: Integer): TPoint; override;
-    class function  ItemGetState(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const AState: TListItemState; out AIsSet: Boolean): Boolean; override; // returns True if supported
-    class procedure ItemSetImage(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const ASubIndex, AImageIndex: Integer); override;
-    class procedure ItemSetState(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const AState: TListItemState; const AIsSet: Boolean); override;
-    class procedure ItemSetText(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const ASubIndex: Integer; const AText: String); override;
-    class procedure ItemShow(const ALV: TCustomListView; const AIndex: Integer; const AItem: TListItem; const PartialOK: Boolean); override;
-    class function  ItemDisplayRect(const ALV: TCustomListView; const AIndex, ASubItem: Integer; ACode: TDisplayCode): TRect; override;
+    class function  ItemDisplayRect(const ALV: TCustomListView; const AIndex,
+      ASubItem: Integer; ACode: TDisplayCode): TRect; override;
+    class procedure ItemExchange(const ALV: TCustomListView; AItem: TListItem;
+      const AIndex1, AIndex2: Integer); override;
+    class procedure ItemMove(const ALV: TCustomListView; AItem: TListItem;
+      const AFromIndex, AToIndex: Integer); override;
+    class function  ItemGetChecked(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem): Boolean; override;
+    class function  ItemGetPosition(const ALV: TCustomListView;
+      const AIndex: Integer): TPoint; override;
+    class function  ItemGetState(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const AState: TListItemState;
+      out AIsSet: Boolean): Boolean; override;
+    class function  ItemGetStates(const ALV: TCustomListView; const AIndex: Integer;
+      out AStates: TListItemStates): Boolean; override;
+    class procedure ItemInsert(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem); override;
+    class procedure ItemSetChecked(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const AChecked: Boolean); override;
+    class procedure ItemSetImage(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const ASubIndex, AImageIndex: Integer); override;
+    class function  ItemSetPosition(const ALV: TCustomListView; const AIndex: Integer;
+      const ANewPosition: TPoint): Boolean; override;
+    class procedure ItemSetStateImage(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const ASubIndex, AStateImageIndex: Integer); override;
+    class procedure ItemSetState(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const AState: TListItemState;
+      const AIsSet: Boolean); override;
+    class procedure ItemSetText(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const ASubIndex: Integer; const AText: String); override;
+    class procedure ItemShow(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem; const PartialOK: Boolean); override;
+    class procedure ItemUpdate(const ALV: TCustomListView; const AIndex: Integer;
+      const AItem: TListItem); override;
 
-    {parent}
+    // whole control
     class procedure BeginUpdate(const ALV: TCustomListView); override;
     class procedure EndUpdate(const ALV: TCustomListView); override;
-
-    class function GetFocused(const ALV: TCustomListView): Integer; override;
-    class function GetItemAt(const ALV: TCustomListView; x,y: integer): Integer; override;
-    class function GetSelCount(const ALV: TCustomListView): Integer; override;
-    class function GetSelection(const ALV: TCustomListView): Integer; override;
-    class function GetTopItem(const ALV: TCustomListView): Integer; override;
-    class procedure SetSort(const ALV: TCustomListView; const AType: TSortType; const AColumn: Integer;
-      const ASortDirection: TSortDirection); override;
-
-    class function GetBoundingRect(const ALV: TCustomListView): TRect; override;
-    class function GetViewOrigin(const ALV: TCustomListView): TPoint; override;
-    class function GetVisibleRowCount(const ALV: TCustomListView): Integer; override;
-
+    class function  GetBoundingRect(const ALV: TCustomListView): TRect; override;
+    class function  GetDropTarget(const ALV: TCustomListView): Integer; override;
+    class function  GetFocused(const ALV: TCustomListView): Integer; override;
+    class function  GetHitTestInfoAt(const ALV: TCustomListView; X, Y: Integer): THitTests; override;
+    class function  GetHoverTime(const ALV: TCustomListView): Integer; override;
+    class function  GetItemAt(const ALV: TCustomListView; x, y: integer): Integer; override;
+    class function  GetSelCount(const ALV: TCustomListView): Integer; override;
+    class function  GetSelection(const ALV: TCustomListView): Integer; override;
+    class function  GetTopItem(const ALV: TCustomListView): Integer; override;
+    class function  GetViewOrigin(const ALV: TCustomListView): TPoint; override;
+    class function  GetVisibleRowCount(const ALV: TCustomListView): Integer; override;
+    class function  GetNextItem(const ALV: TCustomListView; const StartItem: TListItem;
+      const Direction: TSearchDirection; const States: TListItemStates): TListItem; override;
+    class procedure SelectAll(const ALV: TCustomListView; const AIsSet: Boolean); override;
     class procedure SetAllocBy(const ALV: TCustomListView; const AValue: Integer); override;
-    class procedure SetIconArrangement(const ALV: TCustomListView; const AValue: TIconArrangement); override;
+    class procedure SetDefaultItemHeight(const ALV: TCustomListView; const AValue: Integer); override;
+    class procedure SetHotTrackStyles(const ALV: TCustomListView;
+      const AValue: TListHotTrackStyles); override;
+    class procedure SetHoverTime(const ALV: TCustomListView; const AValue: Integer); override;
+    class procedure SetIconArrangement(const ALV: TCustomListView;
+      const AValue: TIconArrangement); override;
+    class procedure SetImageList(const ALV: TCustomListView;
+      const AList: TListViewImageList; const AValue: TCustomImageListResolution); override;
     class procedure SetItemsCount(const ALV: TCustomListView; const Avalue: Integer); override;
     class procedure SetOwnerData(const ALV: TCustomListView; const AValue: Boolean); override;
-
-    class procedure SetProperty(const ALV: TCustomListView; const AProp: TListViewProperty; const AIsSet: Boolean); override;
-    class procedure SetProperties(const ALV: TCustomListView; const AProps: TListViewProperties); override;
-
+    class procedure SetProperty(const ALV: TCustomListView; const AProp: TListViewProperty;
+      const AIsSet: Boolean); override;
+    class procedure SetProperties(const ALV: TCustomListView;
+      const AProps: TListViewProperties); override;
     class procedure SetScrollBars(const ALV: TCustomListView; const AValue: TScrollStyle); override;
+    class procedure SetSort(const ALV: TCustomListView; const AType: TSortType;
+      const AColumn: Integer; const ASortDirection: TSortDirection); override;
+    class procedure SetViewOrigin(const ALV: TCustomListView; const AValue: TPoint); override;
     class procedure SetViewStyle(const ALV: TCustomListView; const Avalue: TViewStyle); override;
-           }
-    (*
-    // Column
+    class function  RestoreItemCheckedAfterSort(const ALV: TCustomListView): Boolean; override;
+    class function  GetFirstSelected(const ALV: TCustomListView): TListItem; override;
+    class procedure InitMultiSelList(const ALV: TCustomListView; AEnable: Boolean); override;
+    class procedure UpdateMultiSelList(const ALV: TCustomListView; AItem: TListItem;
+      Add: Boolean); override;
+    class function  MustHideEditor(const ALV: TCustomListView; ASelectedIdx: Integer): Boolean; override;
+  end;
 
-    class procedure ColumnSetMaxWidth(const ALV: TCustomListView; const AIndex: Integer; const AColumn: TListColumn; const AMaxWidth: Integer); override;
+  { TCDWSCustomCalendar -- TCustomCalendar has no paint code: the
+    widgetset draws the month view and owns the shown date, which the
+    LCL reads back through GetDateTime.  Without a registered class the
+    LCL calls SetProps on a nil class and jumps to address 0. }
 
+  TCDWSCustomCalendar = class(TWSCustomCalendar)
+  public
+    class procedure InjectCDControl(const AWinControl: TWinControl;
+      var ACDControlField: TCDControl);
+  published
+    class function  CreateHandle(const AWinControl: TWinControl;
+      const AParams: TCreateParams): TLCLHandle; override;
+    class procedure DestroyHandle(const AWinControl: TWinControl); override;
+    class procedure ShowHide(const AWinControl: TWinControl); override;
+    class procedure GetPreferredSize(const AWinControl: TWinControl;
+      var PreferredWidth, PreferredHeight: integer;
+      WithThemeSpace: Boolean); override;
 
-    // Item
-    class function ItemSetPosition(const ALV: TCustomListView; const AIndex: Integer; const ANewPosition: TPoint): Boolean; virtual;
-
-    // LV
-
-    class function GetDropTarget(const ALV: TCustomListView): Integer; virtual;
-
-    class function GetHoverTime(const ALV: TCustomListView): Integer; virtual;
-    class function GetViewOrigin(const ALV: TCustomListView): TPoint; virtual;
-
-    class procedure SetDefaultItemHeight(const ALV: TCustomListView; const AValue: Integer); virtual;
-    class procedure SetHotTrackStyles(const ALV: TCustomListView; const AValue: TListHotTrackStyles); virtual;
-    class procedure SetHoverTime(const ALV: TCustomListView; const AValue: Integer); virtual;
-    class procedure SetImageList(const ALV: TCustomListView; const AList: TListViewImageList; const AValue: TCustomImageList); virtual;
-
-    class procedure SetViewOrigin(const ALV: TCustomListView; const AValue: TPoint); virtual;
-    *)
+    class function  GetDateTime(const ACalendar: TCustomCalendar): TDateTime; override;
+    class function  HitTest(const ACalendar: TCustomCalendar;
+      const APoint: TPoint): TCalendarPart; override;
+    class function  GetCurrentView(const ACalendar: TCustomCalendar): TCalendarView; override;
+    class procedure SetDateTime(const ACalendar: TCustomCalendar;
+      const ADateTime: TDateTime); override;
+    class procedure SetDisplaySettings(const ACalendar: TCustomCalendar;
+      const ADisplaySettings: TDisplaySettings); override;
+    class procedure SetFirstDayOfWeek(const ACalendar: TCustomCalendar;
+      const ADayOfWeek: TCalDayOfWeek); override;
+    class procedure SetMinMaxDate(const ACalendar: TCustomCalendar;
+      AMinDate, AMaxDate: TDateTime); override;
+    class procedure RemoveMinMaxDates(const ACalendar: TCustomCalendar); override;
   end;
 
   { TCDWSListView }
 
-  TCDWSListView = class(TWSListView)
+  TCDWSListView = class(TCDWSCustomListView)
   published
   end;
 
@@ -584,23 +667,7 @@ begin
   if CD <> nil then CD.Invalidate;
 end;
 
-(*{ TCDWSToolBar }
 
-class function TCDWSToolBar.CreateHandle(const AWinControl: TWinControl; const AParams: TCreateParams): TLCLHandle;
-var
-  QtToolBar: TQtCustomControl;
-begin
-  {$note TToolBar implementation under LCL is wrong. TToolBar isn't
-  TCustomControl but TWinControl.
-  To avoid theoretical crashes we use TQtCustomControl here, but indeed it
-  should be TQtWidget - so no viewport.}
-  QtToolBar := TQtCustomControl.Create(AWinControl, AParams);
-  QtToolBar.setFrameShape(QFrameNoFrame);
-  QtToolBar.viewportNeeded;
-  QtToolBar.setFocusPolicy(QtTabFocus);
-  QtToolBar.AttachEvents;
-  Result := TLCLHandle(QtToolBar);
-end;*)
 
 { TCDWSTrackBar }
 
@@ -841,1627 +908,783 @@ begin
   TCDProgressBar(lCDWinControl.CDControl).Position := NewPosition;
 end;
 
-(*class procedure TCDWSProgressBar.SetStyle(
-  const AProgressBar: TCustomProgressBar; const NewStyle: TProgressBarStyle);
+
+
+{ TCDWSCustomCalendar }
+
+function CDCalendarFromLCL(const ACal: TCustomCalendar): TCDCalendar;
 var
-  QProgressBar: TQtProgressBar;
+  WSCtrl: TCDWinControl;
 begin
-  if not WSCheckHandleAllocated(AProgressBar, 'SetStyle') then
-    Exit;
-  QProgressBar := TQtProgressBar(AProgressBar.Handle);
-  QProgressBar.reset;
-  SetRangeStyle(QProgressBar, NewStyle, AProgressBar.Min, AProgressBar.Max,
-    csDesigning in AProgressBar.ComponentState);
-  if NewStyle = pbstNormal then
-    QProgressBar.setValue(AProgressBar.Position);
+  Result := nil;
+  if (ACal = nil) or (ACal.Handle = 0) then Exit;
+  WSCtrl := TCDWinControl(ACal.Handle);
+  if (WSCtrl = nil) or (WSCtrl.CDControl = nil) then Exit;
+  if WSCtrl.CDControl is TCDCalendar then
+    Result := TCDCalendar(WSCtrl.CDControl);
 end;
 
-{ TCDWSStatusBar }
-
-class procedure TCDWSStatusBar.ClearPanels(const Widget: TQtStatusBar);
+class procedure TCDWSCustomCalendar.InjectCDControl(const AWinControl: TWinControl;
+  var ACDControlField: TCDControl);
 var
-  i: integer;
+  Cal: TCustomCalendar;
+  Inj: TCDCalendar;
 begin
-  if length(Widget.Panels) > 0 then
+  Cal := TCustomCalendar(AWinControl);
+  Inj := TCDCalendar(ACDControlField);
+  Inj.LCLCalendar := Cal;
+  Inj.Parent := AWinControl;
+  Inj.Align := alClient;
+  Inj.Font.Assign(Cal.Font);
+  Inj.Display := Cal.DisplaySettings;
+  Inj.FirstDow := Cal.FirstDayOfWeek;
+  Inj.SelectedDate := Cal.DateTime;
+end;
+
+class function TCDWSCustomCalendar.CreateHandle(const AWinControl: TWinControl;
+  const AParams: TCreateParams): TLCLHandle;
+var
+  lCDWinControl: TCDWinControl;
+begin
+  Result := TCDWSWinControl.CreateHandle(AWinControl, AParams);
+  lCDWinControl := TCDWinControl(Result);
+  lCDWinControl.CDControl := TCDCalendar.Create(AWinControl);
+end;
+
+class procedure TCDWSCustomCalendar.DestroyHandle(const AWinControl: TWinControl);
+var
+  lCDWinControl: TCDWinControl;
+begin
+  lCDWinControl := TCDWinControl(AWinControl.Handle);
+  lCDWinControl.CDControl.Free;
+  lCDWinControl.Free;
+end;
+
+class procedure TCDWSCustomCalendar.ShowHide(const AWinControl: TWinControl);
+var
+  lCDWinControl: TCDWinControl;
+begin
+  lCDWinControl := TCDWinControl(AWinControl.Handle);
+  TCDWSWinControl.ShowHide(AWinControl);
+  if not lCDWinControl.CDControlInjected then
   begin
-    Widget.setUpdatesEnabled(False);
-    for i := High(Widget.Panels) downto 0 do
-    begin
-      Widget.removeWidget(Widget.Panels[i].Widget);
-      Widget.Panels[i].DetachEvents;
-      QLabel_destroy(QLabelH(Widget.Panels[i].Widget));
-      Widget.Panels[i].Widget := nil;
-      Widget.Panels[i].Free;
-    end;
-    Widget.setUpdatesEnabled(True);
-    SetLength(Widget.Panels, 0);
+    InjectCDControl(AWinControl, lCDWinControl.CDControl);
+    lCDWinControl.CDControlInjected := True;
   end;
 end;
 
-class procedure TCDWSStatusBar.RecreatePanels(const AStatusBar: TStatusBar;
-  const Widget: TQtStatusBar);
-var
-  Str: WideString;
-  i: Integer;
+class procedure TCDWSCustomCalendar.GetPreferredSize(const AWinControl: TWinControl;
+  var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean);
 begin
-  Str := '';
-  //clean up. http://bugs.freepascal.org/view.php?id=18683
-  Widget.showMessage(@Str);
-  ClearPanels(Widget);
-  if AStatusBar.SimplePanel then
+  PreferredWidth := 0;
+  PreferredHeight := 0;
+end;
+
+class function TCDWSCustomCalendar.GetDateTime(
+  const ACalendar: TCustomCalendar): TDateTime;
+var
+  L: TCDCalendar;
+begin
+  { Must not read ACalendar.DateTime: that getter calls back into here. }
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then Result := L.SelectedDate else Result := Now;
+end;
+
+class function TCDWSCustomCalendar.HitTest(const ACalendar: TCustomCalendar;
+  const APoint: TPoint): TCalendarPart;
+var
+  L: TCDCalendar;
+begin
+  Result := cpNoWhere;
+  L := CDCalendarFromLCL(ACalendar);
+  if L = nil then Exit;
+  if L.CellAt(APoint.X, APoint.Y) >= 0 then
+    Result := cpDate;
+end;
+
+class function TCDWSCustomCalendar.GetCurrentView(
+  const ACalendar: TCustomCalendar): TCalendarView;
+begin
+  Result := cvMonth;
+end;
+
+class procedure TCDWSCustomCalendar.SetDateTime(const ACalendar: TCustomCalendar;
+  const ADateTime: TDateTime);
+var
+  L: TCDCalendar;
+begin
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then L.SelectedDate := ADateTime;
+end;
+
+class procedure TCDWSCustomCalendar.SetDisplaySettings(
+  const ACalendar: TCustomCalendar; const ADisplaySettings: TDisplaySettings);
+var
+  L: TCDCalendar;
+begin
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then
   begin
-    Str := GetUtf8String(AStatusBar.SimpleText);
-    Widget.showMessage(@Str);
-  end else
-  if AStatusBar.Panels.Count > 0 then
-  begin
-    Widget.setUpdatesEnabled(False);
-    SetLength(Widget.Panels, AStatusBar.Panels.Count);
-    for i := 0 to AStatusBar.Panels.Count - 1 do
-    begin
-      Str := GetUtf8String(AStatusBar.Panels[i].Text);
-      Widget.Panels[i] := TQtStatusBarPanel.CreateFrom(AStatusBar,
-        QLabel_create(@Str, Widget.Widget));
-      Widget.Panels[i].HasPaint := AStatusBar.Panels[i].Style = psOwnerDraw;
-      Widget.Panels[i].ID := AStatusBar.Panels[i].ID;
-      QLabel_setText(QLabelH(Widget.Panels[i].Widget), @Str);
-      QLabel_setAlignment(QLabelH(Widget.Panels[i].Widget),
-        AlignmentToQtAlignmentMap[AStatusBar.Panels[i].Alignment]);
-      QWidget_setMinimumWidth(Widget.Panels[i].Widget, AStatusBar.Panels[i].Width);
-      Widget.Panels[i].AttachEvents;
-      Widget.addWidget(Widget.Panels[i].Widget, ord(i = AStatusBar.Panels.Count - 1));
-    end;
-    Widget.setUpdatesEnabled(True);
+    L.Display := ADisplaySettings;
+    L.Invalidate;
   end;
 end;
 
-class function TCDWSStatusBar.CreateHandle(const AWinControl: TWinControl; const AParams: TCreateParams): TLCLHandle;
+class procedure TCDWSCustomCalendar.SetFirstDayOfWeek(
+  const ACalendar: TCustomCalendar; const ADayOfWeek: TCalDayOfWeek);
 var
-  QtStatusBar: TQtStatusBar;
+  L: TCDCalendar;
 begin
-  QtStatusBar := TQtStatusBar.Create(AWinControl, AParams);
-  QtStatusBar.setSizeGripEnabled(TStatusBar(AWinControl).SizeGrip and
-    TStatusBar(AWinControl).SizeGripEnabled);
-
-  RecreatePanels(TStatusBar(AWinControl), QtStatusBar);
-
-  QtStatusBar.AttachEvents;
-
-  // Return handle
-
-  Result := TLCLHandle(QtStatusBar);
-end;
-
-class procedure TCDWSStatusBar.DestroyHandle(const AWinControl: TWinControl);
-var
-  QtStatusBar: TQtStatusBar;
-begin
-  QtStatusBar := TQtStatusBar(AWinControl.Handle);
-  ClearPanels(QtStatusBar);
-  QtStatusBar.Release;
-end;
-
-class procedure TCDWSStatusBar.PanelUpdate(const AStatusBar: TStatusBar; PanelIndex: integer);
-var
-  QtStatusBar: TQtStatusBar;
-  Str: Widestring;
-begin
-  QtStatusBar := TQtStatusBar(AStatusBar.Handle);
-  if AStatusBar.SimplePanel then
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then
   begin
-    ClearPanels(QtStatusBar);
-    Str := GetUtf8String(AStatusBar.SimpleText);
-    QtStatusBar.showMessage(@Str);
-  end else
-  if AStatusBar.Panels.Count > 0 then
-  begin
-    QStatusBar_clearMessage(QStatusBarH(QtStatusBar.Widget));
-
-    if (PanelIndex >= Low(QtStatusBar.Panels)) and
-      (PanelIndex <= High(QtStatusBar.Panels)) then
-    begin
-      Str := GetUtf8String(AStatusBar.Panels[PanelIndex].Text);
-      QLabel_setText(QLabelH(QtStatusBar.Panels[PanelIndex].Widget), @Str);
-      QLabel_setAlignment(QLabelH(QtStatusBar.Panels[PanelIndex].Widget),
-        AlignmentToQtAlignmentMap[AStatusBar.Panels[PanelIndex].Alignment]);
-      QWidget_setMinimumWidth(QtStatusBar.Panels[PanelIndex].Widget,
-        AStatusBar.Panels[PanelIndex].Width);
-    end;
+    L.FirstDow := ADayOfWeek;
+    L.Invalidate;
   end;
 end;
 
-class procedure TCDWSStatusBar.SetPanelText(const AStatusBar: TStatusBar; PanelIndex: integer);
+class procedure TCDWSCustomCalendar.SetMinMaxDate(const ACalendar: TCustomCalendar;
+  AMinDate, AMaxDate: TDateTime);
 var
-  QtStatusBar: TQtStatusBar;
-  Str: Widestring;
+  L: TCDCalendar;
 begin
-  QtStatusBar := TQtStatusBar(AStatusBar.Handle);
-  if AStatusBar.SimplePanel then
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then
   begin
-    Str := GetUtf8String(AStatusBar.SimpleText);
-    QtStatusBar.showMessage(@Str);
-  end else
-  begin
-    if (PanelIndex >= Low(QtStatusBar.Panels)) and
-      (PanelIndex <= High(QtStatusBar.Panels)) then
-    begin
-      Str := GetUtf8String(AStatusBar.Panels[PanelIndex].Text);
-      QLabel_setText(QLabelH(QtStatusBar.Panels[PanelIndex].Widget), @Str);
-    end;
+    L.MinDate := AMinDate;
+    L.MaxDate := AMaxDate;
+    L.HasMin := True;
+    L.HasMax := True;
   end;
 end;
 
-class procedure TCDWSStatusBar.SetSizeGrip(const AStatusBar: TStatusBar;
-  SizeGrip: Boolean);
+class procedure TCDWSCustomCalendar.RemoveMinMaxDates(
+  const ACalendar: TCustomCalendar);
 var
-  QtStatusBar: TQtStatusBar;
+  L: TCDCalendar;
 begin
-  if not WSCheckHandleAllocated(AStatusBar, 'SetSizeGrip') then
-    Exit;
-  QtStatusBar := TQtStatusBar(AStatusBar.Handle);
-  QtStatusBar.setSizeGripEnabled(SizeGrip and AStatusBar.SizeGripEnabled);
-end;
-
-class procedure TCDWSStatusBar.Update(const AStatusBar: TStatusBar);
-var
-  QtStatusBar: TQtStatusBar;
-begin
-  QtStatusBar := TQtStatusBar(AStatusBar.Handle);
-  RecreatePanels(AStatusBar, QtStatusBar);
+  L := CDCalendarFromLCL(ACalendar);
+  if L <> nil then
+  begin
+    L.HasMin := False;
+    L.HasMax := False;
+  end;
 end;
 
 { TCDWSCustomListView }
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.CreateHandle
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
+{ ViewStyle sits in the protected section of TCustomListView. }
+type
+  TCDLVPropAccess = class(TCustomListView)
+  public
+    property ViewStyle;
+  end;
 
-class function TCDWSCustomListView.IsIconView(const AList: TCustomListView): boolean;
+function CDLVAcc(ALV: TCustomListView): TCDLVPropAccess; inline;
 begin
-  Result := TListView(AList).ViewStyle <> vsReport;
+  Result := TCDLVPropAccess(ALV);
+end;
+
+function CDListViewFromLCL(const ALV: TCustomListView): TCDListView;
+var
+  WSCtrl: TCDWinControl;
+begin
+  Result := nil;
+  if (ALV = nil) or (ALV.Handle = 0) then Exit;
+  WSCtrl := TCDWinControl(ALV.Handle);
+  if (WSCtrl = nil) or (WSCtrl.CDControl = nil) then Exit;
+  if WSCtrl.CDControl is TCDListView then
+    Result := TCDListView(WSCtrl.CDControl);
+end;
+
+{ Every setter funnels through here: the painter reads the live
+  TListItems / TListColumns, so a redraw is all that is required. }
+procedure LVChanged(const ALV: TCustomListView);
+var
+  L: TCDListView;
+begin
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then L.InvalidateScrollBars;
+end;
+
+class procedure TCDWSCustomListView.InjectCDControl(const AWinControl: TWinControl;
+  var ACDControlField: TCDControl);
+var
+  LV: TCustomListView;
+  Inj: TCDListView;
+begin
+  LV := TCustomListView(AWinControl);
+  Inj := TCDListView(ACDControlField);
+  Inj.LCLListView := LV;
+  Inj.Parent := AWinControl;
+  Inj.Align := alClient;
+  Inj.ViewStyle := CDLVAcc(LV).ViewStyle;
+  Inj.ShowColumnHeader := CDLVAcc(LV).ViewStyle = vsReport;
+  Inj.Color := LV.Color;
+  Inj.Font.Assign(LV.Font);
 end;
 
 class function TCDWSCustomListView.CreateHandle(const AWinControl: TWinControl;
   const AParams: TCreateParams): TLCLHandle;
 var
-  QtTreeWidget: TQtTreeWidget;
-  QtListWidget: TQtListWidget;
+  lCDWinControl: TCDWinControl;
 begin
-  if IsIconView(TCustomListView(AWinControl)) then
+  Result := TCDWSWinControl.CreateHandle(AWinControl, AParams);
+  lCDWinControl := TCDWinControl(Result);
+  lCDWinControl.CDControl := TCDListView.Create(AWinControl);
+end;
+
+class procedure TCDWSCustomListView.DestroyHandle(const AWinControl: TWinControl);
+var
+  lCDWinControl: TCDWinControl;
+begin
+  lCDWinControl := TCDWinControl(AWinControl.Handle);
+  lCDWinControl.CDControl.Free;
+  lCDWinControl.Free;
+end;
+
+class procedure TCDWSCustomListView.ShowHide(const AWinControl: TWinControl);
+var
+  lCDWinControl: TCDWinControl;
+begin
+  lCDWinControl := TCDWinControl(AWinControl.Handle);
+  TCDWSWinControl.ShowHide(AWinControl);
+  if not lCDWinControl.CDControlInjected then
   begin
-    QtListWidget := TQtListWidget.Create(AWinControl, AParams);
-    QtListWidget.ViewStyle := Ord(TListView(AWinControl).ViewStyle);
-    if TListView(AWinControl).ViewStyle in [vsIcon, vsSmallIcon] then
-    begin
-      // emabarcadero docs says
-      // vsIcon, vsSmallIcon
-      // Each item appears as a full-sized icon with a label below it.
-      // The user can drag the items to any location in the list view window.
-      QtListWidget.setViewMode(QListViewIconMode);
-      QtListWidget.setResizeMode(QListViewAdjust);
-      QtListWidget.setMovement(QListViewFree);
-
-      with TCustomListView(AWinControl) do
-      begin
-        QtListWidget.setWrapping(IconOptions.AutoArrange);
-        QtListWidget.setViewFlow(IconArngToQListFlow[IconOptions.Arrangement]);
-        QtListWidget.setWordWrap(IconOptions.WrapText);
-      end;
-
-    end else
-      QtListWidget.setViewMode(QListViewListMode);
-
-    QtListWidget.Checkable := TCustomListView(AWinControl).Checkboxes;
-    QtListWidget.AttachEvents;
-    Result := TLCLHandle(QtListWidget);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget.Create(AWinControl, AParams);
-    QtTreeWidget.ViewStyle := Ord(TListView(AWinControl).ViewStyle);
-    QtTreeWidget.setStretchLastSection(False);
-    QtTreeWidget.setRootIsDecorated(False);
-    QtTreeWidget.AttachEvents;
-    Result := TLCLHandle(QtTreeWidget);
+    InjectCDControl(AWinControl, lCDWinControl.CDControl);
+    lCDWinControl.CDControlInjected := True;
   end;
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnDelete
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomListView.ColumnDelete(const ALV: TCustomListView;
-  const AIndex: Integer);
+class procedure TCDWSCustomListView.GetPreferredSize(const AWinControl: TWinControl;
+  var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean);
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnDelete') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  // we must recreate handle since there's no column removal support
-  // in our bindings (protected methods in qt).
-  RecreateWnd(ALV);
+  { Keep the design-time bounds: autosizing a list view to its content
+    would collapse it on an empty model. }
+  PreferredWidth := 0;
+  PreferredHeight := 0;
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnInsert
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
+{ columns }
+
+class procedure TCDWSCustomListView.ColumnDelete(const ALV: TCustomListView;
+  const AIndex: Integer);
+var
+  L: TCDListView;
+begin
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then L.ResetColWidths;
+  LVChanged(ALV);
+end;
+
+class function TCDWSCustomListView.ColumnGetWidth(const ALV: TCustomListView;
+  const AIndex: Integer; const AColumn: TListColumn): Integer;
+var
+  L: TCDListView;
+begin
+  { Never read AColumn.Width here: its getter calls straight back into
+    this method.  The cache is authoritative. }
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then
+    Result := L.GetColWidth(AIndex)
+  else if AColumn <> nil then
+    Result := AColumn.MinWidth
+  else
+    Result := 80;
+  if Result <= 0 then Result := 80;
+end;
+
 class procedure TCDWSCustomListView.ColumnInsert(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn);
 var
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  TWIChild: QTreeWidgetItemH;
-  Str: WideString;
+  L: TCDListView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnInsert') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-
-  if QtTreeWidget.ColCount <> TListView(ALV).Columns.Count then
-   	QtTreeWidget.ColCount := TListView(ALV).Columns.Count;
-
-  if (QtTreeWidget.ColCount <= 1) and TListView(ALV).ShowColumnHeaders then
-    QtTreeWidget.setHeaderVisible(True);
-
-  TWI := QtTreeWidget.headerItem;
-
-  if QTreeWidgetItem_childCount(TWI) < (AIndex + 1) then
-  begin
-    TWIChild := QTreeWidgetItem_create(0);
-    QTreeWidgetItem_setFlags(TWIChild, QtItemIsEnabled);
-    QTreeWidgetItem_addChild(TWI, TWIChild);
-    Str := GetUtf8String(ALV.Column[AIndex].Caption);
-    QTreeWidgetItem_setText(TWI, AIndex, @Str);
-  end;
-
-  if (csDesigning in ALV.ComponentState) then
-    exit;
-
-	QtTreeWidget.Header.Clickable := TListView(ALV).ColumnClick;
+  L := CDListViewFromLCL(ALV);
+  if (L <> nil) and (AColumn <> nil) then
+    L.SetColWidth(AIndex, AColumn.MinWidth);
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnGetWidth
-  Params:  None
-  Returns: Integer
- ------------------------------------------------------------------------------}
-class function  TCDWSCustomListView.ColumnGetWidth(const ALV: TCustomListView;
-  const AIndex: Integer; const AColumn: TListColumn): Integer;
-var
-  QtTreeWidget: TQtTreeWidget;
-begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnGetWidth') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  Result := QtTreeWidget.ColWidth[AIndex];
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnMove
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnMove(const ALV: TCustomListView;
   const AOldIndex, ANewIndex: Integer; const AColumn: TListColumn);
-var
-  QtTreeWidget: TQtTreeWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnMove') then
-    Exit;
-
-  if (csDesigning in ALV.ComponentState) then
-    exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  QtTreeWidget.Header.moveSection(AOldIndex, ANewIndex);
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetAlignment
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetAlignment(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AAlignment: TAlignment);
-var
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  i: Integer;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetAlignment') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  TWI := QtTreeWidget.headerItem;
-  QTreeWidgetItem_setTextAlignment(TWI, AIndex,
-    AlignmentToQtAlignmentMap[AAlignment]);
-
-
-  if not (csLoading in ALV.ComponentState) then
-    for i := 0 to QtTreeWidget.ItemCount - 1 do
-    begin
-      TWI := QtTreeWidget.topLevelItem(i);
-      if TWI <> nil then
-        QTreeWidgetItem_setTextAlignment(TWI, AIndex,
-          AlignmentToQtAlignmentMap[AAlignment]);
-    end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetAutoSize
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetAutoSize(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AAutoSize: Boolean);
-var
-  QtTreeWidget: TQtTreeWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetAutoSize') then
-    Exit;
-
-  if (csDesigning in ALV.ComponentState) then
-    exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  if AAutoSize then
-    QtTreeWidget.Header.setResizeMode(AIndex, QHeaderViewResizeToContents)
-  else
-    QtTreeWidget.Header.setResizeMode(AIndex, QHeaderViewInteractive);
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetCaption
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetCaption(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const ACaption: String);
-var
-  Str: WideString;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetCaption') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  TWI := QtTreeWidget.headerItem;
-  if TWI <> NiL then
-  begin
-    Str := GetUtf8String(ACaption);
-    QTreeWidgetItem_setText(TWI, AIndex, @Str);
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetImage
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetImage(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AImageIndex: Integer);
-var
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  Bmp: TBitmap;
-  ImgList: TImageList;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetImage') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  TWI := QtTreeWidget.headerItem;
-  if TWI <> NiL then
-  begin
-    ImgList := TImageList.Create(nil);
-    try
-      if (TListView(ALV).ViewStyle = vsIcon) and
-        Assigned(TListView(ALV).LargeImages) then
-        ImgList.Assign(TListView(ALV).LargeImages);
-
-      if (TListView(ALV).ViewStyle in [vsSmallIcon, vsReport, vsList]) and
-        Assigned(TListView(ALV).SmallImages) then
-        ImgList.Assign(TListView(ALV).SmallImages);
-
-      if (ImgList.Count > 0) and
-        ((AImageIndex >= 0) and (AImageIndex < ImgList.Count)) then
-      begin
-        Bmp := TBitmap.Create;
-        try
-          ImgList.GetBitmap(AImageIndex, Bmp);
-          QTreeWidgetItem_setIcon(TWI, AIndex, TQtImage(Bmp.Handle).AsIcon);
-        finally
-          Bmp.Free;
-        end;
-      end;
-    finally
-      ImgList.Free;
-    end;
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetMinWidth
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
+class procedure TCDWSCustomListView.ColumnSetMaxWidth(const ALV: TCustomListView;
+  const AIndex: Integer; const AColumn: TListColumn; const AMaxWidth: Integer);
+begin
+  LVChanged(ALV);
+end;
+
 class procedure TCDWSCustomListView.ColumnSetMinWidth(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AMinWidth: integer);
-var
-  QtTreeWidget: TQtTreeWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetMinWidth') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  QtTreeWidget.MinColSize[AIndex] := AMinWidth;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetWidth
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetWidth(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AWidth: Integer);
 var
-  QtTreeWidget: TQtTreeWidget;
+  L: TCDListView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetWidth') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  QtTreeWidget.ColWidth[AIndex] := AWidth;
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then L.SetColWidth(AIndex, AWidth);
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ColumnSetVisible
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ColumnSetVisible(const ALV: TCustomListView;
   const AIndex: Integer; const AColumn: TListColumn; const AVisible: Boolean);
-var
-  QtTreeWidget: TQtTreeWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ColumnSetVisible') then
-    Exit;
-
-  // TODO: columns in vsIcon mode
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-  QtTreeWidget.ColVisible[AIndex] := AVisible;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemDelete
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
+class procedure TCDWSCustomListView.ColumnSetSortIndicator(const ALV: TCustomListView;
+  const AIndex: Integer; const AColumn: TListColumn; const ASortIndicator: TSortIndicator);
+begin
+  LVChanged(ALV);
+end;
+
+{ items }
+
 class procedure TCDWSCustomListView.ItemDelete(const ALV: TCustomListView;
   const AIndex: Integer);
-var
-  QtTreeWidget: TQtTreeWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemDelete') then
-    Exit;
-  if IsIconView(ALV) then
-    TQtListWidget(ALV.Handle).removeItem(AIndex)
-  else
-  begin
-    TQtListWidget(ALV.Handle).BeginUpdate;
-    try
-      QtTreeWidget := TQtTreeWidget(ALV.Handle);
-      QtTreeWidget.DeleteItem(AIndex);
-    finally
-      TQtListWidget(ALV.Handle).EndUpdate;
-    end;
-  end;
+  LVChanged(ALV);
+end;
+
+class function TCDWSCustomListView.ItemDisplayRect(const ALV: TCustomListView;
+  const AIndex, ASubItem: Integer; ACode: TDisplayCode): TRect;
+var
+  L: TCDListView;
+begin
+  Result := Rect(0, 0, 0, 0);
+  L := CDListViewFromLCL(ALV);
+  if L = nil then Exit;
+  Result := L.RowRect(AIndex);
 end;
 
 class procedure TCDWSCustomListView.ItemExchange(const ALV: TCustomListView;
   AItem: TListItem; const AIndex1, AIndex2: Integer);
-var
-  QtTreeWidget: TQtTreeWidget;
-  QtListWidget: TQtListWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemExchange') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    QtListWidget.BeginUpdate;
-    QtListWidget.ExchangeItems(AIndex1, AIndex2);
-    QtListWidget.EndUpdate;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    QtTreeWidget.BeginUpdate;
-    QtTreeWidget.ExchangeItems(AIndex1, AIndex2);
-    QtTreeWidget.EndUpdate;
-  end;
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.ItemMove(const ALV: TCustomListView;
   AItem: TListItem; const AFromIndex, AToIndex: Integer);
-var
-  QtTreeWidget: TQtTreeWidget;
-  QtListWidget: TQtListWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemMove') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    QtListWidget.BeginUpdate;
-    QtListWidget.MoveItem(AFromIndex, AToIndex);
-    QtListWidget.EndUpdate;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    QtTreeWidget.BeginUpdate;
-    QtTreeWidget.MoveItem(AFromIndex, AToIndex);
-    QtTreeWidget.EndUpdate;
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemGetChecked
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function  TCDWSCustomListView.ItemGetChecked(const ALV: TCustomListView;
+class function TCDWSCustomListView.ItemGetChecked(const ALV: TCustomListView;
   const AIndex: Integer; const AItem: TListItem): Boolean;
-var
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  LWI: QListWidgetItemH;
-  AState: QtCheckState;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemGetChecked') then
-    Exit;
-
-  Result := ALV.CheckBoxes;
-  if not Result then
-    exit;
-
-  AState := QtUnChecked;
-
-  if IsIconView(ALV) then
-  begin
-    LWI := TQtListWidget(ALV.Handle).getItem(AIndex);
-    if LWI <> nil then
-      AState := QListWidgetItem_checkState(LWI);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    if TWI <> nil then
-      AState := QTreeWidgetItem_checkState(TWI, 0);
-  end;
-  Result := AState = QtChecked;
+  { AItem.Checked reads back through this very method, so answering it
+    from the item recurses forever.  False lets TListItem fall back to
+    the LCL-side cached state, which is what the painter reads too. }
+  Result := False;
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemGetPosition
-  Params:  None
-  Returns: TPoint
- ------------------------------------------------------------------------------}
-class function  TCDWSCustomListView.ItemGetPosition(const ALV: TCustomListView;
+class function TCDWSCustomListView.ItemGetPosition(const ALV: TCustomListView;
   const AIndex: Integer): TPoint;
 var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
+  L: TCDListView;
   R: TRect;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemGetPosition') then
-    Exit;
-
-  R := Rect(0, 0, 0, 0);
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    R := QtListWidget.getVisualItemRect(QtListWidget.getItem(AIndex));
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    R := QtTreeWidget.visualItemRect(TWI);
-  end;
-  Result.X := R.Left;
-  Result.Y := R.Top;
+  Result := Point(0, 0);
+  L := CDListViewFromLCL(ALV);
+  if L = nil then Exit;
+  R := L.RowRect(AIndex);
+  Result := Point(R.Left, R.Top);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemGetState
-  Params:  None
-  Returns: TPoint
- ------------------------------------------------------------------------------}
-class function  TCDWSCustomListView.ItemGetState(const ALV: TCustomListView;
-  const AIndex: Integer; const AItem: TListItem;
-  const AState: TListItemState; out AIsSet: Boolean): Boolean;
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  i: Integer;
-  Arr: TPtrIntArray;
+class function TCDWSCustomListView.ItemGetState(const ALV: TCustomListView;
+  const AIndex: Integer; const AItem: TListItem; const AState: TListItemState;
+  out AIsSet: Boolean): Boolean;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemGetState') then
-    Exit;
-
+  { Same re-entrancy trap as ItemGetChecked: AItem.Selected /
+    AItem.Focused call back into here.  Unsupported => False. }
   AIsSet := False;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.getItem(AIndex);
-    if LWI <> nil then
-      case AState of
-        lisFocused: AIsSet := LWI = QtListWidget.currentItem;
-        lisSelected: AIsSet := QtListWidget.getItemSelected(LWI);
-      end;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    if TWI <> nil then
-    begin
-      case AState of
-        lisFocused: AIsSet := TWI = QtTreeWidget.currentItem;
-        lisSelected:
-        begin
-          Arr := QtTreeWidget.selectedItems;
-          for i := 0 to High(Arr) do
-          begin
-            TWI := QTreeWidgetItemH(Arr[i]);
-            if AIndex = QtTreeWidget.getRow(TWI) then
-            begin
-              AIsSet := True;
-              break;
-            end;
-          end;
-        end;
-      end;
-    end;
-  end;
-  Result := True;
+  Result := False;
+end;
 
+class function TCDWSCustomListView.ItemGetStates(const ALV: TCustomListView;
+  const AIndex: Integer; out AStates: TListItemStates): Boolean;
+begin
+  AStates := [];
+  Result := False;
+end;
+
+class procedure TCDWSCustomListView.ItemInsert(const ALV: TCustomListView;
+  const AIndex: Integer; const AItem: TListItem);
+begin
+  LVChanged(ALV);
+end;
+
+class procedure TCDWSCustomListView.ItemSetChecked(const ALV: TCustomListView;
+  const AIndex: Integer; const AItem: TListItem; const AChecked: Boolean);
+begin
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.ItemSetImage(const ALV: TCustomListView;
   const AIndex: Integer; const AItem: TListItem; const ASubIndex,
   AImageIndex: Integer);
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  Bmp: TBitmap;
-  ImgList: TImageList;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemSetImage') then
-    Exit;
-
-  if not Assigned(TListView(ALV).LargeImages) and not
-    Assigned(TListView(ALV).SmallImages) then
-      exit;
-  TWI := nil;
-  LWI := nil;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.getItem(AIndex);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-  end;
-  if (TWI <> nil) or (LWI <> nil) then
-  begin
-    ImgList := TImageList.Create(nil);
-    try
-      if (TListView(ALV).ViewStyle = vsIcon) and
-        Assigned(TListView(ALV).LargeImages) then
-        ImgList.Assign(TListView(ALV).LargeImages);
-
-      if (TListView(ALV).ViewStyle in [vsSmallIcon, vsReport, vsList]) and
-        Assigned(TListView(ALV).SmallImages) then
-        ImgList.Assign(TListView(ALV).SmallImages);
-
-      if (ImgList.Count > 0) and
-        ((AImageIndex >= 0) and (AImageIndex < ImgList.Count)) then
-      begin
-        Bmp := TBitmap.Create;
-        try
-          ImgList.GetBitmap(AImageIndex, Bmp);
-          if LWI <> nil then
-            QListWidgetItem_setIcon(LWI, TQtImage(Bmp.Handle).AsIcon)
-          else
-            QTreeWidgetItem_setIcon(TWI, ASubIndex, TQtImage(Bmp.Handle).AsIcon);
-        finally
-          Bmp.Free;
-        end;
-      end;
-    finally
-      ImgList.Free;
-    end;
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemSetChecked
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomListView.ItemSetChecked(const ALV: TCustomListView;
-  const AIndex: Integer; const AItem: TListItem; const AChecked: Boolean);
-var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
+class function TCDWSCustomListView.ItemSetPosition(const ALV: TCustomListView;
+  const AIndex: Integer; const ANewPosition: TPoint): Boolean;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemSetChecked') then
-    Exit;
-
-  if not ALV.CheckBoxes then
-    exit;
-
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    QtListWidget.ItemChecked[AIndex] := AChecked;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    QtTreeWidget.ItemChecked[AIndex] := AChecked;
-  end;
+  { Icon positions are laid out by the painter, not stored. }
+  Result := False;
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemSetState
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
+class procedure TCDWSCustomListView.ItemSetStateImage(const ALV: TCustomListView;
+  const AIndex: Integer; const AItem: TListItem; const ASubIndex,
+  AStateImageIndex: Integer);
+begin
+  LVChanged(ALV);
+end;
+
 class procedure TCDWSCustomListView.ItemSetState(const ALV: TCustomListView;
-  const AIndex: Integer; const AItem: TListItem;
-  const AState: TListItemState; const AIsSet: Boolean);
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
+  const AIndex: Integer; const AItem: TListItem; const AState: TListItemState;
+  const AIsSet: Boolean);
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemSetState') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.getItem(AIndex);
-    QtListWidget.BeginUpdate;
-    case AState of
-      lisFocused: QtListWidget.setCurrentItem(LWI);
-      lisSelected:
-      begin
-        if AIsSet and not ALV.MultiSelect then
-          QtListWidget.setCurrentItem(LWI);
-        QtListWidget.setItemSelected(LWI, AIsSet);
-      end;
-    end;
-    QtListWidget.EndUpdate;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    QtTreeWidget.BeginUpdate;
-    case AState of
-      lisFocused: QtTreeWidget.setCurrentItem(TWI);
-      lisSelected:
-      begin
-        if ALV.RowSelect and AIsSet and not ALV.MultiSelect then
-          QtTreeWidget.setCurrentItem(TWI);
-        QtTreeWidget.setItemSelected(TWI, AIsSet);
-      end;
-    end;
-    QtTreeWidget.EndUpdate;
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemInsert
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomListView.ItemInsert(const ALV: TCustomListView;
-  const AIndex: Integer; const AItem: TListItem);
-var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  Str: WideString;
-  i: Integer;
-  AAlignment: QtAlignment;
-begin
-  if not WSCheckHandleAllocated(ALV, 'ItemInsert') then
-    Exit;
-
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    QtListWidget.Checkable := ALV.Checkboxes;
-    QtListWidget.insertItem(AIndex, AItem.Caption);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QTreeWidgetItem_create(Integer(0));
-    if AItem.Caption <> '' then
-      Str := GetUtf8String(AItem.Caption)
-    else
-      Str := '';
-
-    if ALV.CheckBoxes then
-    begin
-      if AItem.Checked then
-      	QTreeWidgetItem_setCheckState(TWI, 0, QtChecked)
-      else
-      	QTreeWidgetItem_setCheckState(TWI, 0, QtUnchecked);
-    end;
-
-    AAlignment := QtAlignLeft;
-    if TListView(ALV).Columns.Count > 0 then
-      AAlignment := AlignmentToQtAlignmentMap[ALV.Column[0].Alignment];
-
-    if Str <> '' then
-      QtTreeWidget.setItemText(TWI, 0, Str, AAlignment);
-
-    QtTreeWidget.setItemData(TWI, 0, AItem);
-
-    for i := 0 to AItem.SubItems.Count - 1 do
-    begin
-      AAlignment := QtAlignLeft;
-      if (TListView(ALV).Columns.Count > 0) and (i + 1 < TListView(ALV).Columns.Count) then
-        AAlignment := AlignmentToQtAlignmentMap[ALV.Column[i + 1].Alignment];
-      if AItem.Subitems.Strings[i] <> '' then
-      begin
-        Str := GetUtf8String(AItem.Subitems.Strings[i]);
-        QtTreeWidget.setItemText(TWI, i + 1, Str, AAlignment);
-        QtTreeWidget.setItemData(TWI, i + 1, AItem);
-      end;
-    end;
-    QtTreeWidget.insertTopLevelItem(AIndex, TWI);
-  end;
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemSetText
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ItemSetText(const ALV: TCustomListView;
   const AIndex: Integer; const AItem: TListItem; const ASubIndex: Integer;
   const AText: String);
-var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  Str: WideString;
-  AAlignment: QtAlignment;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemSetText') then
-    Exit;
-
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    AAlignment := QtAlignLeft;
-    if (TListView(ALV).Columns.Count > 0) and (ASubIndex < TListView(ALV).Columns.Count)  then
-      AAlignment := AlignmentToQtAlignmentMap[ALV.Column[ASubIndex].Alignment];
-    QtListWidget.setItemText(AIndex, AText, AAlignment);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    Str := GetUtf8String(AText);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    if TWI <> NiL then
-    begin
-      AAlignment := QtAlignLeft;
-      if (TListView(ALV).Columns.Count > 0) and (ASubIndex < TListView(ALV).Columns.Count)  then
-        AAlignment := AlignmentToQtAlignmentMap[ALV.Column[ASubIndex].Alignment];
-      QtTreeWidget.setItemText(TWI, ASubIndex, Str, AAlignment);
-    end;
-  end;
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemShow
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class procedure TCDWSCustomListView.ItemShow(const ALV: TCustomListView;
   const AIndex: Integer; const AItem: TListItem; const PartialOK: Boolean);
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemShow') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.getItem(AIndex);
-    QtListWidget.setItemVisible(LWI, True);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    QtTreeWidget.setItemVisible(TWI, True);
-  end;
+  LVChanged(ALV);
 end;
 
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.ItemDisplayRect
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function  TCDWSCustomListView.ItemDisplayRect(const ALV: TCustomListView;
-  const AIndex, ASubItem: Integer; ACode: TDisplayCode): TRect;
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
+class procedure TCDWSCustomListView.ItemUpdate(const ALV: TCustomListView;
+  const AIndex: Integer; const AItem: TListItem);
 begin
-  if not WSCheckHandleAllocated(ALV, 'ItemDisplayRect') then
-    Exit;
-
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.getItem(AIndex);
-    Result := QtListWidget.getVisualItemRect(LWI);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.topLevelItem(AIndex);
-    if QTreeWidgetItem_childCount(TWI) > 0 then
-      Result := QtTreeWidget.visualItemRect(QTreeWidgetItem_child(TWI, ASubItem))
-    else
-      Result := QtTreeWidget.visualItemRect(TWI);
-  end;
+  LVChanged(ALV);
 end;
+
+{ whole control }
 
 class procedure TCDWSCustomListView.BeginUpdate(const ALV: TCustomListView);
-var
-  QtWidget: TQtWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'BeginUpdate') then
-    Exit;
-  QtWidget := TQtWidget(ALV.Handle);
-  if not QtWidget.InUpdate then
-    QtWidget.setUpdatesEnabled(False);
-  QtWidget.BeginUpdate;
 end;
 
 class procedure TCDWSCustomListView.EndUpdate(const ALV: TCustomListView);
-var
-  QtWidget: TQtWidget;
 begin
-  if not WSCheckHandleAllocated(ALV, 'EndUpdate') then
-    Exit;
-  QtWidget := TQtWidget(ALV.Handle);
-  QtWidget.EndUpdate;
-  if not QtWidget.InUpdate then
-    QtWidget.setUpdatesEnabled(True);
+  LVChanged(ALV);
 end;
 
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.GetFocused
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function TCDWSCustomListView.GetFocused(const ALV: TCustomListView): Integer;
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  i: Integer;
-begin
-  if not WSCheckHandleAllocated(ALV, 'GetFocused') then
-    Exit;
-
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.currentItem;
-    if QtListWidget.getItemSelected(LWI) then
-      Result := QtListWidget.getRow(LWI)
-    else
-      Result := -1;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    TWI := QtTreeWidget.currentItem;
-    i := QtTreeWidget.getRow(TWI);
-    if QTreeWidgetItem_isSelected(TWI) then
-      Result := i
-    else
-      Result := -1;
-  end;
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.GetItemAt
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function TCDWSCustomListView.GetItemAt(const ALV: TCustomListView; x,y: integer): Integer;
-var
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  TWI: QTreeWidgetItemH;
-  AOrientation: QtOrientation;
-  HeaderOffset: Integer;
-begin
-  if not WSCheckHandleAllocated(ALV, 'GetItemAt') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    LWI := QtListWidget.itemAt(x, y);
-    Result := QtListWidget.getRow(LWI);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    HeaderOffset := QtTreeWidget.getHeaderHeight(AOrientation);
-
-    HeaderOffset := y - HeaderOffset;
-    if HeaderOffset < 0 then
-      HeaderOffset := 0;
-    TWI := QtTreeWidget.itemAt(x, HeaderOffset);
-    Result := QtTreeWidget.getRow(TWI);
-  end;
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.GetSelCount
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function TCDWSCustomListView.GetSelCount(const ALV: TCustomListView): Integer;
-begin
-  if not WSCheckHandleAllocated(ALV, 'GetSelCount') then
-    Exit;
-  if IsIconView(ALV) then
-    Result := TQtListWidget(ALV.Handle).getSelCount
-  else
-    Result := TQtTreeWidget(ALV.Handle).selCount;
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.GetSelection
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class function TCDWSCustomListView.GetSelection(const ALV: TCustomListView): Integer;
-var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
-  FPInts: TPtrIntArray;
-begin
-  if not WSCheckHandleAllocated(ALV, 'GetSelection') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    FPInts := QtListWidget.selectedItems;
-  end else
-  begin
-    {implement selection event so we can return Alv.Selected.Index}
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    FPInts := QtTreeWidget.selectedItems;
-  end;
-  if Length(FPInts)>0 then
-    Result := FPInts[0]
-  else
-    Result := -1;
-end;
-
-class function TCDWSCustomListView.GetTopItem(const ALV: TCustomListView
-  ): Integer;
-var
-  QtItemView: TQtAbstractItemView;
-begin
-  Result := -1;
-  if not WSCheckHandleAllocated(ALV, 'GetTopItem') then
-    Exit;
-  // according to embarcadero docs this should return
-  // only for vsList and vsReport
-  if not (TListView(ALV).ViewStyle in [vsList, vsReport]) then
-    exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-  Result := QtItemView.getTopItem;
-end;
-
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.InternalUpdateItems
-  Params:  TCustomListView
-  Returns: Nothing
-  Sync TCustomListView with QTreeWidget items.
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomListView.InternalUpdateItems(
-  const AList: TCustomListView);
-var
-  QtTreeWidget: TQtTreeWidget;
-  i: Integer;
-  j: Integer;
-  AItem: TListItem;
-  WStr: WideString;
-  Item: QTreeWidgetItemH;
-  AAlignment: QtAlignment;
-  ImgList: TImageList;
-  Bmp: TBitmap;
-begin
-  QtTreeWidget := TQtTreeWidget(AList.Handle);
-  ImgList := TImageList.Create(nil);
-
-  if (TListView(AList).ViewStyle = vsIcon) and
-    Assigned(TListView(AList).LargeImages) then
-    ImgList.Assign(TListView(AList).LargeImages);
-
-  if (TListView(AList).ViewStyle in [vsSmallIcon, vsReport, vsList]) and
-    Assigned(TListView(AList).SmallImages) then
-    ImgList.Assign(TListView(AList).SmallImages);
-
-  BeginUpdate(AList);
-  try
-    for i := 0 to AList.Items.Count - 1 do
-    begin
-      AItem := AList.Items[i];
-      WStr := GetUTF8String(AItem.Caption);
-      Item := QtTreeWidget.topLevelItem(i);
-      QtTreeWidget.setItemText(Item, 0, WStr, AlignmentToQtAlignmentMap[AList.Column[0].Alignment]);
-      QtTreeWidget.setItemData(Item, 0, AItem);
-      if AList.Checkboxes then
-      begin
-        if AItem.Checked then
-          QTreeWidgetItem_setCheckState(Item, 0, QtChecked)
-        else
-          QTreeWidgetItem_setCheckState(Item, 0, QtUnChecked);
-      end;
-
-      if (ImgList.Count > 0) and
-        ((AItem.ImageIndex >= 0) and (AItem.ImageIndex < ImgList.Count)) then
-      begin
-        Bmp := TBitmap.Create;
-        try
-          ImgList.GetBitmap(AItem.ImageIndex, Bmp);
-          QTreeWidgetItem_setIcon(Item, 0, TQtImage(Bmp.Handle).AsIcon);
-        finally
-          Bmp.Free;
-        end;
-      end;
-
-      // subitems
-      for j := 0 to AItem.SubItems.Count - 1 do
-      begin
-        AAlignment := QtAlignLeft;
-        if (TListView(AList).Columns.Count > 0) and (j + 1 < TListView(AList).Columns.Count) then
-          AAlignment := AlignmentToQtAlignmentMap[TListView(AList).Column[j + 1].Alignment];
-        WStr := GetUtf8String(AItem.Subitems.Strings[j]);
-        QtTreeWidget.setItemText(Item, j + 1, WStr, AAlignment);
-        QtTreeWidget.setItemData(Item, j + 1, AItem);
-      end;
-    end;
-
-  finally
-    ImgList.Free;
-    EndUpdate(AList);
-  end;
-end;
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.SetSort
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
-class procedure TCDWSCustomListView.SetSort(const ALV: TCustomListView;
-  const AType: TSortType; const AColumn: Integer; const ASortDirection: TSortDirection);
-var
-  QtTreeWidget: TQtTreeWidget;
-  {$IFDEF TEST_QT_SORTING}
-  StdModel: QStandardItemModelH;
-  {$ELSE}
-  CanSort: Boolean;
-  {$ENDIF}
-begin
-  if not WSCheckHandleAllocated(ALV, 'SetSort') then
-    Exit;
-
-  if (csDesigning in ALV.ComponentState) then
-    exit;
-
-  if IsIconView(ALV) then
-    exit;
-
-  QtTreeWidget := TQtTreeWidget(ALV.Handle);
-
-  if AType = stNone then
-    QtTreeWidget.Header.SetSortIndicatorVisible(False)
-  else
-  begin
-    {$IFDEF TEST_QT_SORTING}
-    // QTreeWidget crashes sometimes on changing sort role (possible qt bug).
-    // need deeper investigation.
-    if QtTreeWidget.ItemCount > 0 then
-    begin
-      StdModel := QStandardItemModelH(QtTreeWidget.getModel);
-      if QStandardItemModel_sortRole(StdModel) <> Ord(QtUserRole) then
-        QStandardItemModel_setSortRole(StdModel, Ord(QtUserRole));
-    end;
-    {$ELSE}
-    with QtTreeWidget do
-    begin
-      CanSort := ItemCount > 0;
-      Header.SetSortIndicatorVisible(True);
-      if (AColumn >= 0) and (AColumn < ColCount) and
-        CanSort then
-      begin
-        Header.SetSortIndicator(AColumn, QtSortOrder(Ord(ASortDirection)));
-        InternalUpdateItems(ALV);
-      end;
-    end;
-    {$ENDIF}
-  end;
-end;
-
-
-{------------------------------------------------------------------------------
-  Method: TCDWSCustomListView.GetBoundingRect
-  Params:  None
-  Returns: Nothing
- ------------------------------------------------------------------------------}
 class function TCDWSCustomListView.GetBoundingRect(const ALV: TCustomListView): TRect;
 begin
-  if not WSCheckHandleAllocated(ALV, 'GetBoundingRect') then
-    Exit;
-  Result := TQtWidget(ALV.Handle).getFrameGeometry;
+  Result := Rect(0, 0, 0, 0);
+  if ALV = nil then Exit;
+  Result := Rect(0, 0, ALV.ClientWidth, ALV.ClientHeight);
 end;
 
-class function TCDWSCustomListView.GetViewOrigin(const ALV: TCustomListView
-  ): TPoint;
-var
-  QtItemView: TQtAbstractItemView;
+class function TCDWSCustomListView.GetDropTarget(const ALV: TCustomListView): Integer;
 begin
-  Result := Point(0, 0);
-  if not WSCheckHandleAllocated(ALV, 'GetViewOrigin') then
-    Exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-  Result := QtItemView.getViewOrigin;
+  Result := -1;
 end;
 
-class function TCDWSCustomListView.GetVisibleRowCount(const ALV: TCustomListView
-  ): Integer;
+class function TCDWSCustomListView.GetFocused(const ALV: TCustomListView): Integer;
+begin
+  Result := -1;
+  if (ALV <> nil) and (ALV.ItemFocused <> nil) then
+    Result := ALV.ItemFocused.Index;
+end;
+
+class function TCDWSCustomListView.GetHitTestInfoAt(const ALV: TCustomListView;
+  X, Y: Integer): THitTests;
+var
+  L: TCDListView;
+begin
+  Result := [];
+  L := CDListViewFromLCL(ALV);
+  if L = nil then Exit;
+  if L.ItemAtY(Y) >= 0 then
+  begin
+    Include(Result, htOnItem);
+    if (ALV <> nil) and ALV.Checkboxes and (X <= 20) then
+      Include(Result, htOnStateIcon);
+  end;
+end;
+
+class function TCDWSCustomListView.GetHoverTime(const ALV: TCustomListView): Integer;
+begin
+  Result := 1000;
+end;
+
+class function TCDWSCustomListView.GetItemAt(const ALV: TCustomListView;
+  x, y: integer): Integer;
+var
+  L: TCDListView;
+begin
+  Result := -1;
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then Result := L.ItemAtY(y);
+end;
+
+class function TCDWSCustomListView.GetSelCount(const ALV: TCustomListView): Integer;
+var
+  i: Integer;
 begin
   Result := 0;
-  if not WSCheckHandleAllocated(ALV, 'GetVisibleRowCount') then
+  if ALV = nil then Exit;
+  for i := 0 to ALV.Items.Count - 1 do
+    if ALV.Items[i].Selected then Inc(Result);
+end;
+
+class function TCDWSCustomListView.GetSelection(const ALV: TCustomListView): Integer;
+var
+  i: Integer;
+begin
+  { ALV.Selected would call back into GetSelection. }
+  Result := -1;
+  if ALV = nil then Exit;
+  for i := 0 to ALV.Items.Count - 1 do
+    if ALV.Items[i].Selected then Exit(i);
+end;
+
+class function TCDWSCustomListView.GetTopItem(const ALV: TCustomListView): Integer;
+var
+  L: TCDListView;
+begin
+  Result := 0;
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then Result := L.TopItemIndex;
+end;
+
+class function TCDWSCustomListView.GetViewOrigin(const ALV: TCustomListView): TPoint;
+begin
+  Result := Point(0, 0);
+end;
+
+class function TCDWSCustomListView.GetVisibleRowCount(const ALV: TCustomListView): Integer;
+var
+  L: TCDListView;
+begin
+  Result := 0;
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then Result := L.VisibleRowCount;
+end;
+
+class function TCDWSCustomListView.GetNextItem(const ALV: TCustomListView;
+  const StartItem: TListItem; const Direction: TSearchDirection;
+  const States: TListItemStates): TListItem;
+var
+  i, Step, Idx: Integer;
+  It: TListItem;
+
+  function Matches(AIt: TListItem): Boolean;
+  begin
+    Result := False;
+    if AIt = nil then Exit;
+    if (lisSelected in States) and not AIt.Selected then Exit;
+    if (lisFocused in States) and not AIt.Focused then Exit;
+    if (lisCut in States) and not AIt.Cut then Exit;
+    Result := True;
+  end;
+
+begin
+  Result := nil;
+  if ALV = nil then Exit;
+  if Direction = sdAll then Step := 1 else Step := 1;
+  if StartItem = nil then
+  begin
+    if Direction = sdLeft then Exit;
+    for i := 0 to ALV.Items.Count - 1 do
+      if Matches(ALV.Items[i]) then Exit(ALV.Items[i]);
     Exit;
-  Result := TQtAbstractItemView(ALV.Handle).getVisibleRowCount;
+  end;
+  Idx := StartItem.Index;
+  if Direction = sdLeft then Step := -1;
+  i := Idx + Step;
+  while (i >= 0) and (i < ALV.Items.Count) do
+  begin
+    It := ALV.Items[i];
+    if Matches(It) then Exit(It);
+    Inc(i, Step);
+  end;
+end;
+
+class procedure TCDWSCustomListView.SelectAll(const ALV: TCustomListView;
+  const AIsSet: Boolean);
+var
+  i: Integer;
+begin
+  if ALV = nil then Exit;
+  for i := 0 to ALV.Items.Count - 1 do
+    ALV.Items[i].Selected := AIsSet;
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetAllocBy(const ALV: TCustomListView;
   const AValue: Integer);
-var
-  QtList: TQtListWidget;
-  NewValue: integer;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetAllocBy') then
-    Exit;
-  if TListView(ALV).ViewStyle <> vsReport then
-  begin
-    NewValue := AValue;
-    if NewValue < 0 then
-      NewValue := 0;
-    QtList := TQtListWidget(ALV.Handle);
-    if NewValue > 0 then
-    begin
-      QtList.setLayoutMode(QListViewBatched);
-      QtList.BatchSize := NewValue;
-    end else
-      QtList.setLayoutMode(QListViewSinglePass);
-  end;
 end;
 
-class procedure TCDWSCustomListView.SetIconArrangement(
-  const ALV: TCustomListView; const AValue: TIconArrangement);
-var
-  QtList: TQtListWidget;
+class procedure TCDWSCustomListView.SetDefaultItemHeight(const ALV: TCustomListView;
+  const AValue: Integer);
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetIconArrangement') then
-    Exit;
-  if IsIconView(ALV) then
-  begin
-    // hm...seem that QListView have bug, doesn't want to rearrange items
-    // in any case when iaTop and AutoArrange=True (then it looks same as
-    // iaLeft without arrange, so we must set GridSize in that case
-    // update: bug is fixed in Qt-4.6.2
-    {$note set workaround for QListView bug via QtList.GridSize}
-    QtList := TQtListWidget(ALV.Handle);
-    if QtList.ViewStyle <> Ord(vsList) then
-      QtList.setViewFlow(IconArngToQListFlow[AValue]);
-  end;
+  LVChanged(ALV);
+end;
+
+class procedure TCDWSCustomListView.SetHotTrackStyles(const ALV: TCustomListView;
+  const AValue: TListHotTrackStyles);
+begin
+end;
+
+class procedure TCDWSCustomListView.SetHoverTime(const ALV: TCustomListView;
+  const AValue: Integer);
+begin
+end;
+
+class procedure TCDWSCustomListView.SetIconArrangement(const ALV: TCustomListView;
+  const AValue: TIconArrangement);
+begin
+  LVChanged(ALV);
+end;
+
+class procedure TCDWSCustomListView.SetImageList(const ALV: TCustomListView;
+  const AList: TListViewImageList; const AValue: TCustomImageListResolution);
+begin
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetItemsCount(const ALV: TCustomListView;
   const Avalue: Integer);
 var
-  QtListWidget: TQtListWidget;
-  QtTreeWidget: TQtTreeWidget;
+  L: TCDListView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetItemsCount') then
-    Exit;
-  if IsIconView(ALV) then
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then
   begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    QtListWidget.ItemCount := AValue;
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    QtTreeWidget.ItemCount := AValue;
+    L.VirtualCount := Avalue;
+    L.InvalidateScrollBars;
   end;
 end;
 
 class procedure TCDWSCustomListView.SetOwnerData(const ALV: TCustomListView;
   const AValue: Boolean);
-var
-  QtItemView: TQtAbstractItemView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetOwnerData') then
-    Exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-  QtItemView.OwnerData := AValue;
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetProperty(const ALV: TCustomListView;
   const AProp: TListViewProperty; const AIsSet: Boolean);
-const
-  BoolToSelectionMode: array[Boolean] of QAbstractItemViewSelectionMode =
-  (
-    QAbstractItemViewSingleSelection,
-    QAbstractItemViewExtendedSelection
-  );
-  BoolToSelectionBehavior: array[Boolean] of QAbstractItemViewSelectionBehavior =
-  (
-    QAbstractItemViewSelectItems,
-    QAbstractItemViewSelectRows
-  );
-  BoolToEditTriggers: array[Boolean] of QAbstractItemViewEditTriggers =
-  (
-    QAbstractItemViewSelectedClicked,
-    QAbstractItemViewNoEditTriggers
-  );
-var
-  SavedCheckable: Boolean;
-  QtItemView: TQtAbstractItemView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetProperty')
-  then Exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-  case AProp of
-    lvpAutoArrange:
-      begin
-        if IsIconView(ALV) and
-          (TQtListWidget(ALV.Handle).ViewStyle <> Ord(vsList)) then
-          TQtListWidget(ALV.Handle).setWrapping(AIsSet);
-      end;
-    lvpCheckboxes:
-      begin
-        SavedCheckable := QtItemView.Checkable;
-        QtItemView.Checkable := AIsSet;
-        if SavedCheckable <> AIsSet then
-          RecreateWnd(ALV);
-      end;
-    lvpMultiSelect:
-      begin
-        if (QtItemView.getSelectionMode <> QAbstractItemViewNoSelection) then
-          QtItemView.setSelectionMode(BoolToSelectionMode[AIsSet]);
-      end;
-    lvpShowColumnHeaders:
-      begin
-        if not IsIconView(ALV) then
-          with TQtTreeWidget(ALV.Handle) do
-            setHeaderVisible(AIsSet and (TListView(ALV).ViewStyle = vsReport)
-              and (TListView(ALV).Columns.Count > 0) );
-      end;
-    lvpReadOnly: QtItemView.setEditTriggers(BoolToEditTriggers[AIsSet]);
-    lvpRowSelect:
-      begin
-        if not IsIconView(ALV) then
-          TQtTreeWidget(ALV.Handle).setAllColumnsShowFocus(AIsSet);
-        QtItemView.setSelectionBehavior(BoolToSelectionBehavior[AIsSet]);
-      end;
-    lvpWrapText: QtItemView.setWordWrap(AIsSet);
-    lvpHideSelection: QtItemView.HideSelection := AIsSet;
-  end;
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetProperties(const ALV: TCustomListView;
   const AProps: TListViewProperties);
-var
-  i: TListViewProperty;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetProperties')
-  then Exit;
-  for i := Low(TListViewProperty) to High(TListViewProperty) do
-    SetProperty(ALV, i, i in AProps);
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetScrollBars(const ALV: TCustomListView;
   const AValue: TScrollStyle);
-var
-  QtItemView: TQtAbstractItemView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetScrollBars') then
-    Exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-  {always reset before applying new TScrollStyle}
-  QtItemView.setScrollStyle(ssNone);
-  if AValue <> ssNone then
-    QtItemView.setScrollStyle(AValue);
+  LVChanged(ALV);
+end;
+
+class procedure TCDWSCustomListView.SetSort(const ALV: TCustomListView;
+  const AType: TSortType; const AColumn: Integer;
+  const ASortDirection: TSortDirection);
+begin
+  { Sorting itself runs in the LCL (Sort compares through OnCompare);
+    the widgetset only draws the arrow in the column header. }
+  LVChanged(ALV);
+end;
+
+class procedure TCDWSCustomListView.SetViewOrigin(const ALV: TCustomListView;
+  const AValue: TPoint);
+begin
+  LVChanged(ALV);
 end;
 
 class procedure TCDWSCustomListView.SetViewStyle(const ALV: TCustomListView;
-  const AValue: TViewStyle);
+  const Avalue: TViewStyle);
 var
-  QtItemView: TQtAbstractItemView;
-  QtListWidget: TQtListWidget;
-  LWI: QListWidgetItemH;
-  QtTreeWidget: TQtTreeWidget;
-  ItemViewWidget: QAbstractItemViewH;
-  Item: QTreeWidgetItemH;
-  Size: TSize;
-  x: Integer;
-  j: Integer;
+  L: TCDListView;
 begin
-  if not WSCheckHandleAllocated(ALV, 'SetViewStyle') then
-    Exit;
-  QtItemView := TQtAbstractItemView(ALV.Handle);
-
-  if (QtItemView.ViewStyle <> Ord(AValue)) then
+  L := CDListViewFromLCL(ALV);
+  if L <> nil then
   begin
-    RecreateWnd(ALV);
-    exit;
+    L.ViewStyle := Avalue;
+    L.ShowColumnHeader := Avalue = vsReport;
+    L.InvalidateScrollBars;
   end;
+end;
 
-  if IsIconView(ALV) then
-  begin
-    QtListWidget := TQtListWidget(ALV.Handle);
-    ItemViewWidget := QListWidgetH(QtListWidget.Widget);
-  end else
-  begin
-    QtTreeWidget := TQtTreeWidget(ALV.Handle);
-    ItemViewWidget := QTreeWidgetH(QtTreeWidget.Widget);
-    with QtTreeWidget do
-      setHeaderVisible(TListView(ALV).ShowColumnHeaders and (AValue = vsReport)
-        and (TListView(ALV).Columns.Count > 0) );
-  end;
-  case AValue of
-    vsIcon:
-       begin
-        x := QStyle_pixelMetric(QApplication_style(), QStylePM_IconViewIconSize,
-          nil, ItemViewWidget);
-        Size.cx := x;
-        Size.cy := x;
-        if Assigned(TListView(ALV).LargeImages) then
-        begin
-          Size.cy := TListView(ALV).LargeImages.Height;
-          Size.cx := TListView(ALV).LargeImages.Width;
-        end;
-      end;
-    vsSmallIcon:
-      begin
-        x := QStyle_pixelMetric(QApplication_style(), QStylePM_ListViewIconSize,
-          nil, ItemViewWidget);
-        Size.cx := x;
-        Size.cy := x;
-        if Assigned(TListView(ALV).SmallImages) then
-        begin
-          Size.cy := TListView(ALV).SmallImages.Height;
-          Size.cx := TListView(ALV).SmallImages.Width;
-        end;
-      end;
-    vsList, vsReport:
-      begin
-        x := QStyle_pixelMetric(QApplication_style(), QStylePM_ListViewIconSize,
-          nil, ItemViewWidget);
-        Size.cx := x;
-        Size.cy := x;
-      end;
-  end;
+class function TCDWSCustomListView.RestoreItemCheckedAfterSort(
+  const ALV: TCustomListView): Boolean;
+begin
+  { Check state lives on the TListItem itself, which survives the
+    LCL-side sort, so nothing has to be restored. }
+  Result := False;
+end;
 
-  TQtAbstractItemView(ALV.Handle).IconSize := Size;
+class function TCDWSCustomListView.GetFirstSelected(
+  const ALV: TCustomListView): TListItem;
+var
+  i: Integer;
+begin
+  Result := nil;
+  if ALV = nil then Exit;
+  for i := 0 to ALV.Items.Count - 1 do
+    if ALV.Items[i].Selected then Exit(ALV.Items[i]);
+end;
 
-  if IsIconView(ALV) then
-  begin
-    LWI := QtListWidget.getItem(0);
-    if LWI <> nil then
-    begin
-      X := Size.CY;
-      QListWidgetItem_sizeHint(LWI, @Size);
-      Size.Cy := X;
-      QListWidgetItem_setSizeHint(LWI, @Size);
-    end;
-  end else
-  begin
-    Item := QtTreeWidget.topLevelItem(0);
-    if Item <> nil then
-    begin
-      X := Size.CY;
-      QTreeWidgetItem_sizeHint(Item, @Size, 0);
-      Size.Cy := X;
-      QTreeWidgetItem_setSizeHint(Item, 0, @Size);
+class procedure TCDWSCustomListView.InitMultiSelList(const ALV: TCustomListView;
+  AEnable: Boolean);
+begin
+end;
 
-      for j := 0 to QtTreeWidget.ColCount - 1 do
-      begin
-        Item := QtTreeWidget.itemAt(j, 0);
-        QTreeWidgetItem_setSizeHint(Item, j, @Size);
-      end;
-    end;
-    QtTreeWidget.UniformRowHeights := True;
-  end;
-end;*)
+class procedure TCDWSCustomListView.UpdateMultiSelList(const ALV: TCustomListView;
+  AItem: TListItem; Add: Boolean);
+begin
+end;
+
+class function TCDWSCustomListView.MustHideEditor(const ALV: TCustomListView;
+  ASelectedIdx: Integer): Boolean;
+begin
+  Result := False;
+end;
 
 end.

@@ -25,7 +25,7 @@ uses
   // LCL
   SysUtils, Classes, Types,
   //
-  Controls, LCLType, LCLProc, Forms, Graphics,
+  Controls, LCLType, LCLProc, Forms, Graphics, StdCtrls,
   lazcanvas, lazregions,
   // Widgetset
   InterfaceBase, WSProc, WSControls, WSLCLClasses, customdrawnint,
@@ -71,7 +71,6 @@ type
 
     class function  GetText(const AWinControl: TWinControl; var AText: String): Boolean; override;
 
-
     class procedure SetBounds(const AWinControl: TWinControl; const ALeft, ATop, AWidth, AHeight: Integer); override;
     class procedure SetBorderStyle(const AWinControl: TWinControl; const ABorderStyle: TBorderStyle); override;
     class procedure SetChildZPosition(const AWinControl, AChild: TWinControl;
@@ -86,6 +85,10 @@ type
           const AParams: TCreateParams): HWND; override;
     class procedure DestroyHandle(const AWinControl: TWinControl); override;
     class procedure Invalidate(const AWinControl: TWinControl); override;
+    class procedure ScrollBy(const AWinControl: TWinControl;
+      DeltaX, DeltaY: Integer); override;
+    class procedure GetPreferredSize(const AWinControl: TWinControl;
+      var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean); override;
     class procedure ShowHide(const AWinControl: TWinControl); override;
 
 {    class function  CanFocus(const AWinControl: TWinControl): Boolean; override;
@@ -146,64 +149,10 @@ type
 implementation
 
 uses
-  {$ifdef CD_Cocoa}
-  customdrawn_cocoaproc,
-  {$endif}
   customdrawnwsforms;
 
 { TCDWSLazAccessibleObject }
 
-{$ifdef CD_Cocoa}
-class function TCDWSLazAccessibleObject.CreateHandle(
-  const AObject: TLazAccessibleObject): HWND;
-begin
-  Result := 0;
-  if AObject = nil then Exit;
-
-  // If this is a top-level window, then use the window Handle
-  if AObject.OwnerControl is TCustomForm then
-  begin
-    Result := HWND(TCocoaWindow(TCustomForm(AObject.OwnerControl).Handle).CocoaForm);
-    Exit;
-  end;
-
-  // Otherwise create a new handle
-  Result := HWND(TCocoaAccessibleObject.alloc.init);
-  TCocoaAccessibleObject(Result).LCLAcc := AObject;
-  TCocoaAccessibleObject(Result).LCLControl := AObject.OwnerControl;
-  TCocoaAccessibleObject(Result).LCLInjectedControl := nil;
-end;
-
-class procedure TCDWSLazAccessibleObject.DestroyHandle(
-  const AObject: TLazAccessibleObject);
-var
-  lAccessibleHandle: TCocoaAccessibleObject;
-begin
-  if AObject.OwnerControl is TCustomForm then
-    Exit;
-
-  lAccessibleHandle := TCocoaAccessibleObject(AObject.Handle);
-  lAccessibleHandle.release;
-end;
-
-class procedure TCDWSLazAccessibleObject.SetAccessibleDescription(
-  const AObject: TLazAccessibleObject; const ADescription: string);
-begin
-
-end;
-
-class procedure TCDWSLazAccessibleObject.SetAccessibleValue(
-  const AObject: TLazAccessibleObject; const AValue: string);
-begin
-
-end;
-
-class procedure TCDWSLazAccessibleObject.SetAccessibleRole(
-  const AObject: TLazAccessibleObject; const ARole: TLazAccessibilityRole);
-begin
-
-end;
-{$else}
 class function TCDWSLazAccessibleObject.CreateHandle(
   const AObject: TLazAccessibleObject): HWND;
 begin
@@ -232,7 +181,6 @@ class procedure TCDWSLazAccessibleObject.SetAccessibleRole(
 begin
 
 end;
-{$endif}
 
 class function  TCDWSWinControl.GetText(const AWinControl: TWinControl; var AText: String): Boolean;
 begin
@@ -299,6 +247,7 @@ class procedure TCDWSWinControl.SetBounds(const AWinControl: TWinControl;
 var
   lCDWinControl: TCDWinControl;
   lFormPos: TPoint;
+  lBars: TCDScrollBars;
 begin
   //WriteLn(Format('[TCDWSWinControl.SetBounds Control=%s:%s x=%d y=%d w=%d h=%d',
   //  [AWinControl.Name, AWinControl.ClassName, ALeft, ATop, AWidth, AHeight]));
@@ -312,6 +261,10 @@ begin
     the form. }
   lFormPos := FindControlPositionRelativeToTheForm(AWinControl);
   lCDWinControl.Region.SetAsSimpleRectRegion(Bounds(lFormPos.X, lFormPos.Y, AWidth, AHeight));
+  { Hosted scrollbars are alNone, pinned to the physical client rect by
+    TCDScrollBars. Re-pin them whenever their owner is resized. }
+  lBars := FindScrollBars(AWinControl.Handle);
+  if lBars <> nil then lBars.UpdateBarBounds;
   Invalidate(AWinControl);
 end;
 
@@ -365,10 +318,115 @@ class procedure TCDWSWinControl.DestroyHandle(const AWinControl: TWinControl);
 begin
 end;
 
+class procedure TCDWSWinControl.GetPreferredSize(const AWinControl: TWinControl;
+  var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean);
+{ TScrollingWinControl computes its scroll range from the LCL child
+  positions (CalculateAutoRanges -> GetPreferredSize ->
+  TAutoSizeCtrlData.ComputePreferredClientArea). ScrollBy above moves those
+  children for real, so after scrolling by N pixels they sit N pixels closer
+  to the origin and the measured content extent comes out N pixels too
+  small. The range then shrinks with every scroll step and the clamp in
+  TControlScrollBar.SetPosition drags the position back -- a scrollbox can be
+  dragged only a fraction of the way and never reaches its last child.
+
+  LCL takes the maximum of this widgetset value and its own child-based
+  measurement (TWinControl.CalculatePreferredSize), so reporting the content
+  extent here -- children bounds plus the scroll offset already applied to
+  them -- keeps Range stable while leaving the physical-move implementation
+  and the LCL core untouched. The hosted scrollbars are skipped: they are
+  overlays pinned to the client edges, not content.
+
+  The reported extent is exactly the content, with no extra trailing room:
+  the leading margin a layout uses (Left=10, Top=8) must NOT be repeated at
+  the far end. Adding it back made the range larger than the content, which
+  showed up as two unrelated bugs -- the box could be pulled down past its
+  last child into an empty strip, and an axis whose content fit the client
+  area exactly still grew a scrollbar because content + margin was reported
+  as overflowing. At maximum position the last child's right/bottom edge
+  landing flush against the bar is the correct, native-looking geometry:
+  that edge is where the content ends. }
+var
+  i, iW, iH, PosX, PosY: Integer;
+  C: TControl;
+  Scrolled: TScrollingWinControl;
+begin
+  inherited GetPreferredSize(AWinControl, PreferredWidth, PreferredHeight, WithThemeSpace);
+  if not (AWinControl is TScrollingWinControl) then Exit;
+  Scrolled := TScrollingWinControl(AWinControl);
+  if (Scrolled.VertScrollBar = nil) or (Scrolled.HorzScrollBar = nil) then Exit;
+  PosX := Scrolled.HorzScrollBar.Position;
+  PosY := Scrolled.VertScrollBar.Position;
+  if (PosX = 0) and (PosY = 0) then
+    Exit; // nothing was moved yet, the LCL measurement is correct
+
+  iW := 0;
+  iH := 0;
+  for i := 0 to AWinControl.ControlCount - 1 do
+  begin
+    C := AWinControl.Controls[i];
+    if not (C is TWinControl) then Continue;
+    if not C.IsControlVisible then Continue;
+    if IsHostScrollBarOf(TWinControl(C), AWinControl) then Continue;
+    if C.Left + C.Width > iW then iW := C.Left + C.Width;
+    if C.Top + C.Height > iH then iH := C.Top + C.Height;
+  end;
+  { children were moved by ScrollBy, so the offset brings the extent back to
+    what it was at position 0 -- the value is the same at every position,
+    which is the whole point: Range stops shrinking as the box scrolls. }
+  Inc(iW, PosX);
+  Inc(iH, PosY);
+
+  if (PreferredWidth = 0) or (iW > PreferredWidth) then
+    PreferredWidth := iW;
+  if (PreferredHeight = 0) or (iH > PreferredHeight) then
+    PreferredHeight := iH;
+end;
+
 class procedure TCDWSWinControl.Invalidate(const AWinControl: TWinControl);
 begin
   // lpRect = nil updates entire client area of window
   CDWidgetset.InvalidateRect(AWinControl.Handle, nil, true);
+end;
+
+class procedure TCDWSWinControl.ScrollBy(const AWinControl: TWinControl;
+  DeltaX, DeltaY: Integer);
+{ TScrollingWinControl.ScrollBy (and TCustomMemo.ScrollBy) route through
+  ScrollBy_WS, which lands on TWSWinControl.ScrollBy. The base class only
+  invalidates: it never moves the LCL child controls, so dragging a
+  TScrollBox bar repainted the unchanged layout and the contents stayed
+  put. Win32 solves this with ScrollWindowEx(SW_SCROLLCHILDREN); here there
+  is no blit, so move the children explicitly by the same delta LCL's
+  TWinControl.ScrollBy uses (Left + DeltaX), then invalidate.
+
+  The scrollbars themselves are LCL children of the scrolling control
+  (TCDScrollBars.CreateBar sets Bar.Parent := FOwner). They must NOT be
+  moved -- alBottom/alRight already keep them pinned to the edges -- so
+  skip the two bars returned by FindScrollBars. }
+var
+  i: Integer;
+  C: TControl;
+  Bars: TCDScrollBars;
+  HBar, VBar: TScrollBar;
+begin
+  if not AWinControl.HandleAllocated then Exit;
+  if (DeltaX = 0) and (DeltaY = 0) then Exit;
+
+  HBar := nil;
+  VBar := nil;
+  Bars := FindScrollBars(AWinControl.Handle);
+  if Bars <> nil then
+  begin
+    HBar := Bars.GetBar(SB_HORZ);
+    VBar := Bars.GetBar(SB_VERT);
+  end;
+
+  for i := 0 to AWinControl.ControlCount - 1 do
+  begin
+    C := AWinControl.Controls[i];
+    if (C = HBar) or (C = VBar) then Continue;
+    C.SetBounds(C.Left + DeltaX, C.Top + DeltaY, C.Width, C.Height);
+  end;
+  Invalidate(AWinControl);
 end;
 
 { Maintain region-tree consistency on visibility change. The region

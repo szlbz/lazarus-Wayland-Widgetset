@@ -165,6 +165,17 @@ type
     MultiLine: Boolean;
     Lines: TStrings; // Just a reference, never Free
     FullyVisibleLinesCount, LineHeight: Integer; // Filled on drawing to be used in customdrawncontrols.pas
+    // ---- Horizontal scrolling -------------------------------------------------
+    // The drawer owns all geometry, so it publishes the results here and the
+    // control (customdrawncontrols.pas) consumes them for hit-testing, caret
+    // scrolling and the scrollbar drag math. Keeping one source of truth is
+    // what stops the text area and the bars from overlapping each other.
+    WantHorzBar: Boolean;   // the LCL asked for a horizontal bar (ScrollBars)
+    HorzBarVisible, VertBarVisible: Boolean; // set by the drawer on every paint
+    VisibleCharsCount: Integer;   // chars of the longest line that fit the text area
+    LongestCharsCount: Integer;   // chars of the longest line (horizontal range)
+    MaxVisibleTextStartX: Integer;// rightmost legal VisibleTextStart.X (1-based)
+    TextAreaW, TextAreaH: Integer;// inner text area, bars excluded
     PasswordChar: Char;
     // customizable extra margins, zero is the base value
     LeftTextMargin, RightTextMargin: Integer;
@@ -517,6 +528,12 @@ var
   CDWLTextOutProc: TCDWLTextOutProc = nil;
   CDWLCaptionMiddleProc: TCDWLCaptionMiddleProc = nil;
 
+  { Keyboard (Tab) focus indicator for LCL buttons. Pointer clicks and
+    Return/Space clear it, so the ring never lingers after a click. }
+  CDKeyboardNavFocus: Boolean = False;
+  CDFocusedButton: TCustomButton = nil;
+procedure CDSetButtonFocusMark(AButton: TCustomButton; AApply: Boolean);
+
 procedure RegisterDrawer(ADrawer: TCDDrawer; AStyle: TCDDrawStyle);
 function GetDefaultDrawer: TCDDrawer;
 function GetDrawer(AStyle: TCDDrawStyle): TCDDrawer;
@@ -524,11 +541,30 @@ function GetDrawer(AStyle: TCDDrawStyle): TCDDrawer;
 var
   DefaultStyle: TCDDrawStyle = dsCommon; // For now default to the most complete one, later per platform
 
+  { Width of the control that is about to open a drop-down (0 = none).
+    The LCL's ShowSelectItemDialog carries only the items and the anchor,
+    so TCDComboBox records its own width here for the popup builder to
+    honour -- a native drop-down is exactly as wide as its combobox.
+    Lives in this low-level unit because both the controls and the menu
+    widgetset need it and must not depend on each other. }
+  CDSelectItemWidth: Integer = 0;
+
 implementation
 
 var
   RegisteredDrawers: array[TCDDrawStyle] of TCDDrawer
     = (nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil);
+
+procedure CDSetButtonFocusMark(AButton: TCustomButton; AApply: Boolean);
+begin
+  if AApply then
+  begin
+    if AButton = nil then CDFocusedButton := nil
+    else CDFocusedButton := AButton;
+  end
+  else
+    CDFocusedButton := nil;
+end;
 
 procedure RegisterDrawer(ADrawer: TCDDrawer; AStyle: TCDDrawStyle);
 begin

@@ -77,6 +77,7 @@ type
     and the new item is then pushed back down through the widgetset. }
   TCDIntfComboBox = class(TCDComboBox)
   protected
+    procedure PrepareControlState; override;
     procedure ShowSelectItemDialogResult(ASelectedItem: Integer); override;
   public
     LCLControl: TCustomComboBox;
@@ -236,6 +237,9 @@ var
   lEventPos: TPoint;
   lMsg: TLMessage;
 begin
+  { Pointer input ends keyboard navigation: no focus ring after a click. }
+  CDKeyboardNavFocus := False;
+  CDSetButtonFocusMark(nil, False);
   if AWindowHandle.InputDisabled then Exit;
 {  // if mouse-click, focus-change, mouse-click, cursor hasn't moved:
   // simulate double click, assume focus change due to first mouse-click
@@ -420,6 +424,11 @@ begin
   {$endif}
 
   lIsTab := AKey = VK_TAB;
+  if (AKey = VK_RETURN) or (AKey = VK_SPACE) then
+  begin
+    CDKeyboardNavFocus := False;
+    CDSetButtonFocusMark(nil, False);
+  end;
   LCLSendKeyDownEvent(lTarget, AKey, 0, True, False);
 
   // If this is a interface control, send the message to the main LCL control too
@@ -463,6 +472,7 @@ begin
   // If the control didn't eat the tab, then circle around controls
   // Shift+Tab circles in the opposite direction
   lIsTab := lIsTab and (AKey = VK_TAB);
+  if lIsTab then CDKeyboardNavFocus := True;
   if (lTarget.Parent <> nil) and lIsTab then
   begin
     lTabDirForward := LCLIntf.GetKeyState(VK_SHIFT) = 0;
@@ -962,18 +972,34 @@ end;
 
 { TCDIntfComboBox }
 
+procedure TCDIntfComboBox.PrepareControlState;
+begin
+  inherited PrepareControlState;
+  { The LCL font is not pushed through widgetset SetFont here, so the
+    injected combo keeps Height = 0 and draws with the small default face. }
+  if (LCLControl <> nil) and (Font.Height = 0)
+     and (LCLControl.Font.Height <> 0) then
+    Font.Assign(LCLControl.Font);
+end;
+
 procedure TCDIntfComboBox.ShowSelectItemDialogResult(ASelectedItem: Integer);
 begin
-  WriteLn(StdErr, 'COMBOSEL idx=', ASelectedItem,
-    ' lcl=', Assigned(LCLControl),
-    ' count=', LCLControl.Items.Count);  { Assign through the LCL control: TCustomComboBox.SetItemIndex updates
-    the LCL's ItemIndex, sets Text (which fires OnChange) and calls the
-    widgetset's SetItemIndex, which lands back in TCDComboBox.SetItemIndex
-    and repaints. Setting our own FItemIndex here instead left the LCL's
-    model stale -- Text and OnChange never updated. }
+  { Assign through the LCL control: TCustomComboBox.SetItemIndex updates
+    the LCL's ItemIndex, sets Text and calls the widgetset's SetItemIndex,
+    which lands back in TCDComboBox.SetItemIndex and repaints. Setting our
+    own FItemIndex here instead left the LCL's model stale. }
   if (LCLControl <> nil)
      and (ASelectedItem >= -1) and (ASelectedItem < LCLControl.Items.Count) then
-    LCLControl.ItemIndex := ASelectedItem
+  begin
+    LCLControl.ItemIndex := ASelectedItem;
+    { TCustomComboBox.SetItemIndex only routes to the widgetset's SetItemIndex;
+      it does not emit LM_CHANGED, which is the sole trigger of the LCL's
+      OnChange (TCustomComboBox.LMChanged -> Change). The backend's SetItemIndex
+      merely updates the injected CD control, so without an explicit LM_CHANGED
+      the LCL's OnChange never fires on a drop-down pick. Send it here so
+      handlers such as the demo's palette switch run. }
+    LCLSendChangedMsg(LCLControl, 0);
+  end
   else
     inherited ShowSelectItemDialogResult(ASelectedItem);
 end;

@@ -33,12 +33,6 @@ uses
   // XML
   XMLRead, Dom,
   // Platform specific
-  {$ifdef CD_Windows}Windows, customdrawn_WinProc, customdrawn_winextra,{$endif}
-  {$ifdef CD_Cocoa}MacOSAll, CocoaAll, customdrawn_cocoaproc, CocoaGDIObjects,Types,{$endif}
-  {$ifdef CD_X11}X, XLib, XUtil, BaseUnix, customdrawn_x11proc,{$ifdef CD_UseNativeText}xft, fontconfig,{$endif}{$endif}
-  {$ifdef CD_Android}
-  customdrawn_androidproc, jni, bitmap, log, keycodes,
-  {$endif}
   {$ifdef CD_Wayland}BaseUnix, Process, waylandwire, waylandcore, xdgshell, xdgdecoration, xdgactivation, cursorshape, wldatadevice, textinputv3, customdrawn_waylandproc,{$endif}
   {$ifdef WinCE}aygshell,{$endif}
   // LazUtils
@@ -170,10 +164,6 @@ type
     XConnections: TFPList;
     // Windows Info List
     XWindowList: TStringList;
-    // Timer queue head
-    {$ifdef CD_X11_UseNewTimer}
-    XTimerListHead: customdrawn_x11proc.TCDX11Timer;
-    {$endif}
 
     // Functions to keep track of windows needing repaint
     function CheckInvalidateWindowForX(XWIndowID: X.TWindow): Boolean;
@@ -331,6 +321,14 @@ type
       Serial, TimeMs, Button, State: LongWord);
     procedure WLHandlePointerAxis(Sender: TWaylandPointer;
       TimeMs, Axis: LongWord; Value: TWlFixed);
+    { Wheel delivery. One LM_MOUSEWHEEL / LM_MOUSEHWHEEL to the control under
+      the cursor; when nothing in its chain consumes it, scroll the nearest
+      TScrollingWinControl by hand (see the implementation for why the LCL
+      cannot do that for us). }
+    function  WLSendWheelMsg(ATarget: TControl; X, Y, Delta: Integer;
+      Horizontal: Boolean): Boolean;
+    function  WLDeliverWheel(WI: TWaylandWindowInfo; X, Y, Delta: Integer;
+      Horizontal: Boolean): Boolean;
     procedure WLHandleKeymap(Sender: TWaylandKeyboard; Format: LongWord;
       Fd: cint; Size: LongWord);
     procedure WLHandleKeyboardEnter(Sender: TWaylandKeyboard; Serial: LongWord;
@@ -679,27 +677,6 @@ end;
 {$I customdrawnwinapi.inc}
 {$I customdrawnlclintf.inc}
 
-{$ifdef CD_Windows}
-  {$include wincallback.inc}
-  {$I customdrawnobject_win.inc}
-  {$I customdrawnwinapi_win.inc}
-  {$I customdrawnlclintf_win.inc}
-{$endif}
-{$ifdef CD_Cocoa}
-  {$I customdrawnobject_cocoa.inc}
-  {$I customdrawnwinapi_cocoa.inc}
-  {$I customdrawnlclintf_cocoa.inc}
-{$endif}
-{$ifdef CD_X11}
-  {$I customdrawnobject_x11.inc}
-  {$I customdrawnwinapi_x11.inc}
-  {$I customdrawnlclintf_x11.inc}
-{$endif}
-{$ifdef CD_Android}
-  {$I customdrawnobject_android.inc}
-  {$I customdrawnwinapi_android.inc}
-  {$I customdrawnlclintf_android.inc}
-{$endif}
 {$ifdef CD_Wayland}
   {$I customdrawnobject_wayland.inc}
   {$I customdrawnwinapi_wayland.inc}

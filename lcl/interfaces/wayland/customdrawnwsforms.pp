@@ -29,19 +29,14 @@ interface
 uses
   // RTL
   SysUtils, Classes, types, ctypes,
-  {$ifdef CD_Windows}Windows, customdrawn_WinProc,{$endif}
-  {$ifdef CD_Cocoa}MacOSAll, CocoaAll, customdrawn_cocoaproc, CocoaUtils, CocoaGDIObjects,{$endif}
-  {$ifdef CD_X11}XShm, X, XLib, XUtil, XAtom, customdrawn_x11proc,
-    {$ifdef CD_X11_UseATK}atk, {$endif} {unitxft, Xft font support}{$endif}
-  {$ifdef CD_Android}customdrawn_androidproc,{$endif}
   {$ifdef CD_Wayland}BaseUnix, waylandwire, waylandcore, xdgshell, xdgdecoration, customdrawn_waylandproc,{$endif}
   // LazUtils
   LazSysUtils,
   // LCL
-  Controls, LCLType, Forms, LCLProc, GraphType, fpimage, fpcanvas, ftfont,
+  Controls, LCLType, Forms, LCLProc, GraphType, Graphics, fpimage, fpcanvas, ftfont,
   EasyLazFreeType, IntfGraphics, lazcanvas,
   lazregions, LCLIntf, Lmessages, LazUTF8,
-  customdrawncontrols,
+  customdrawncontrols, customdrawndrawers,
   // Widgetset
   InterfaceBase, WSForms, WSProc, WSLCLClasses, LCLMessageGlue,
   customdrawnwscontrols, customdrawnint, customdrawnproc, customdrawnprivate;
@@ -201,18 +196,6 @@ type
 
 implementation
 
-{$ifdef CD_Windows}
-  {$include customdrawnwsforms_win.inc}
-{$endif}
-{$ifdef CD_Cocoa}
-  {$include customdrawnwsforms_cocoa.inc}
-{$endif}
-{$ifdef CD_X11}
-  {$include customdrawnwsforms_x11.inc}
-{$endif}
-{$ifdef CD_Android}
-  {$include customdrawnwsforms_android.inc}
-{$endif}
 {$ifdef CD_Wayland}
 {$ifdef WLDIAG_TEXTSHAKE}
 var

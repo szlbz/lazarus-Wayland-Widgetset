@@ -25,9 +25,6 @@ interface
 {$I customdrawndefines.inc}
 
 uses
-  // Platform specific
-  {$ifdef CD_Windows}Windows, customdrawn_WinProc,{$endif}
-  {$ifdef CD_Cocoa}MacOSAll, CocoaAll, customdrawn_cocoaproc, CocoaGDIObjects, CocoaUtils,{$endif}
   // LCL
   SysUtils, Classes, Types, Math, LazUTF8,
   LCLType, LCLProc, Graphics, Controls, Forms, Menus,
@@ -77,25 +74,28 @@ type
 
 implementation
 
-{$ifdef CD_Cocoa}
-  {$include customdrawnwsmenus_cocoa.inc}
-  {$define CD_HasNativeWSMenusINC}
-{$endif}
-{$ifndef CD_HasNativeWSMenusINC}
-
 uses
-  StdCtrls, ExtCtrls, LCLIntf;
+  StdCtrls, ExtCtrls, LCLIntf, customdrawndrawers;
 
-const
-  { Menu surfaces use one low-saturation highlight so the caption stays
-    readable. clHighlight is not usable here: the customdrawn theme owns
-    no real system palette and resolves it to a saturated blue. }
-  CDMenuBackColor = $00FFFFFF;   // popup item background
-  { TColor is $00BBGGRR, not $00RRGGBB: the literal for #CCE8FF is
-    $00FFE8CC. Writing $00CCE8FF asks for #FFE8CC, a peach that does not
-    match the menu bar's own hover colour. }
-  CDMenuHotBackColor = $00FFE8CC; // hover background, #CCE8FF
-  CDMenuTextColor = $00000000;   // caption colour, normal and hover
+{ Pop-up colours are read from the active drawer palette at popup time.
+  Fixed light-theme constants left the drop-down white after a runtime
+  switch to a dark palette, and the drawer re-applied Palette.WindowText
+  to the items, producing light-on-white captions. Menu-bar drop-downs
+  and combobox pick lists share this form, so both are fixed here. }
+function CDMenuPopupBackColor: TColor;
+begin
+  Result := GetDefaultDrawer().FallbackPalette.Menu;
+end;
+
+function CDMenuPopupHotColor: TColor;
+begin
+  Result := GetDefaultDrawer().FallbackPalette.MenuHighlight;
+end;
+
+function CDMenuPopupTextColor: TColor;
+begin
+  Result := GetDefaultDrawer().FallbackPalette.MenuText;
+end;
 
 type
   TCDPopUpMenuForm = class(TForm)
@@ -123,10 +123,10 @@ begin
     if Items[i] = nil then Continue;
     IsHot := Items[i] = ASender;
     if IsHot then
-      Items[i].Color := CDMenuHotBackColor
+      Items[i].Color := CDMenuPopupHotColor
     else
-      Items[i].Color := CDMenuBackColor;
-    Items[i].Font.Color := CDMenuTextColor;
+      Items[i].Color := CDMenuPopupBackColor;
+    Items[i].Font.Color := CDMenuPopupTextColor;
   end;
 end;
 
@@ -134,9 +134,6 @@ procedure TCDPopUpMenuForm.HandleItemClick(ASender: TObject);
 var
   lSelectedItem: PtrInt;
 begin
-  WriteLn(StdErr, 'ITEMCLICK tag=', TStaticText(ASender).Tag,
-    ' menu=', Assigned(LCLMenu),
-    ' cb=', Assigned(LCLIntf.OnShowSelectItemDialogResult));
   Self.Close;
   lSelectedItem := TStaticText(ASender).Tag;
   { Fire the TMenuItem.Click for the picked entry. Without this, a
@@ -244,12 +241,11 @@ var
   CurCDPopUpMenu: TCDPopUpMenuForm;
   ItemCaption: String;
   MenuFont: TFont;
+  Meas: TBitmap;
 begin
   if APopUpMenu.Items.Count = 0 then Exit;
 
-  WriteLn(StdErr, 'POPUP 1 enter count=', APopUpMenu.Items.Count);
   CurCDPopUpMenu := TCDPopUpMenuForm.CreateNew(nil);
-  WriteLn(StdErr, 'POPUP 2 CreateNew ok');
   CDPopUpMenus.Add(CurCDPopUpMenu);
   CurCDPopUpMenu.LCLMenu := APopupMenu;
   { The menu bar is drawn with the form font, so the drop-downs must use it
@@ -272,24 +268,28 @@ begin
   CurCDPopUpMenu.Frame.BevelOuter := bvRaised;
   CurCDPopUpMenu.Frame.BevelWidth := BorderPx;
   CurCDPopUpMenu.Frame.Caption := '';
-  CurCDPopUpMenu.Frame.Color := CDMenuBackColor;
-  WriteLn(StdErr, 'POPUP 3 frame ok');
+  CurCDPopUpMenu.Frame.Color := CDMenuPopupBackColor;
   CurCDPopUpMenu.Left := X;
   CurCDPopUpMenu.Top := Y;
-  WriteLn(StdErr, 'POPUP 4 setpos ok');
   ItemHeight := Abs(MenuFont.Height) + 6;
-  WriteLn(StdErr, 'POPUP 5 textheight=', ItemHeight);
   CurCDPopUpMenu.Height := ItemHeight * APopUpMenu.Items.Count + 2 * BorderPx;
   MaxWidth := 0;
 
+  { Measure the captions on a real canvas instead of guessing from the
+    character count: the estimate used before was 16..40px short on entries
+    that carry a shortcut, so "Ctrl+S" got clipped by the popup's right edge.
+    A one-pixel bitmap canvas goes through the same GetTextExtentPoint the
+    drawers use, with MenuFont assigned. }
+  Meas := TBitmap.Create;
+  Meas.SetSize(8, 8);
+  Meas.Canvas.Font.Assign(MenuFont);
+
   SetLength(CurCDPopUpMenu.Items, APopUpMenu.Items.Count);
-  WriteLn(StdErr, 'POPUP 6 setlength ok');
   { Iterate backwards: the LCL lays out alTop children in reverse list
     order, so creating the last entry first is what puts entry 0 on top.
     Tag still carries the menu index. }
   for i := APopUpMenu.Items.Count-1 downto 0 do
   begin
-    WriteLn(StdErr, 'POPUP 6.1 item ', i);
     CurItem := TStaticText.Create(CurCDPopUpMenu);
     CurCDPopUpMenu.Items[i] := CurItem;
     { Align=alTop stacks items inside the panel's bevel-adjusted client
@@ -303,7 +303,9 @@ begin
     CurItem.Align := alTop;
     CurItem.Parent := CurCDPopUpMenu.Frame;
     ItemCaption := APopUpMenu.Items[i].Caption;
-    DeleteAmpersands(ItemCaption);
+    { Keep the '&' in the caption: DrawStaticText strips it and underlines
+      the letter it marks, which is what a menu entry is expected to show.
+      Stripping it here as well dropped the accelerator entirely. }
     CurItem.Caption := ItemCaption;
     CurItem.Tag := i;
     CurItem.OnClick := @CurCDPopUpMenu.HandleItemClick;
@@ -312,30 +314,50 @@ begin
       transparent; the hover highlight needs that. }
     CurItem.Transparent := False;
     CurItem.ParentColor := False;
-    CurItem.Color := CDMenuBackColor;
+    CurItem.Color := CDMenuPopupBackColor;
     CurItem.Font.Assign(MenuFont);
-    CurItem.Font.Color := CDMenuTextColor;
-    { TextWidth on this canvas goes through the GDI wrapper and reports the
-      metrics of the default font, not of MenuFont, so size the item from the
-      caption length instead -- wide enough never to clip. }
-    CurWidth := UTF8Length(CurItem.Caption) * Abs(MenuFont.Height) + 16;
+    CurItem.Font.Color := CDMenuPopupTextColor;
+    { The entries are plain TStaticText, so nothing renders the shortcut;
+      append it to the caption the same way a native menu right-aligns it. }
+    if APopUpMenu.Items[i].ShortCut <> 0 then
+      CurItem.Caption := CurItem.Caption + '    ' +
+        ShortCutToText(APopUpMenu.Items[i].ShortCut);
+    CurWidth := Meas.Canvas.TextWidth(CurItem.Caption) + 18;
+    if CurWidth <= 18 then
+      CurWidth := UTF8Length(CurItem.Caption) * Abs(MenuFont.Height) + 16;
     MaxWidth := Max(MaxWidth, CurWidth);
   end;
+  Meas.Free;
 
   { Padding so the captions are not glued to the popup frame; the width
     stays at least the owner control's width (see WLCreatePopupForWindow). }
   CurCDPopUpMenu.Width := MaxWidth + 2 * BorderPx + 12;
 
-  WriteLn(StdErr, 'POPUP 7 before show w=', CurCDPopUpMenu.Width, ' h=', CurCDPopUpMenu.Height);
+  { A combobox drop-down has to be exactly as wide as the combobox it hangs
+    from (native behaviour); sized purely from the captions it comes out
+    narrower than the control and looks detached.  The width is recorded by
+    TCDComboBox.MouseUp because the LCL's ShowSelectItemDialog carries no
+    size. }
+  if CDSelectItemWidth > 0 then
+    CurCDPopUpMenu.Width := CDSelectItemWidth;
+
+  { Set DRM_POPUP_LOG=1 to see where a pop-up was asked for and where the
+    window ended up; the two differ when a form's Position/Bounds disagree. }
+  if GetEnvironmentVariable('DRM_POPUP_LOG') <> '' then
+  begin
+    WriteLn(StdErr, 'DRM popup: req=', X, ',', Y,
+      ' size=', CurCDPopUpMenu.Width, 'x', CurCDPopUpMenu.Height,
+      ' at=', CurCDPopUpMenu.Left, ',', CurCDPopUpMenu.Top,
+      ' items=', APopUpMenu.Items.Count);
+    Flush(StdErr);
+  end;
+
   CurCDPopUpMenu.Show;
   MenuFont.Free;
-  WriteLn(StdErr, 'POPUP 8 after show');
 end;
 
 initialization
 
   CDPopUpMenus := TFPList.Create;
-
-{$endif}
 
 end.

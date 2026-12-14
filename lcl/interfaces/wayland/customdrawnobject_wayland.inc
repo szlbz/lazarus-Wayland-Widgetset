@@ -539,35 +539,110 @@ begin
       FWlPointerY - WI.DecorHeight - WI.MenuHeight, Btn, WLCurrentShiftState);
 end;
 
+function TCDWidgetSet.WLSendWheelMsg(ATarget: TControl; X, Y, Delta: Integer;
+  Horizontal: Boolean): Boolean;
+var
+  Mess: TLMMouseEvent;
+begin
+  Result := False;
+  if ATarget = nil then Exit;
+  { LCLMessageGlue only offers the vertical message, and its coordinate
+    arguments are SmallInt. Both messages are built here so the horizontal
+    axis (touchpads, Shift+wheel) goes through the same path: TControl
+    handles LM_MOUSEHWHEEL in WMMouseHWheel -> DoMouseWheelHorz. }
+  FillChar(Mess, SizeOf(Mess), 0);
+  if Horizontal then Mess.Msg := LM_MOUSEHWHEEL else Mess.Msg := LM_MOUSEWHEEL;
+  Mess.X := X;
+  Mess.Y := Y;
+  Mess.WheelDelta := Delta;
+  Mess.State := WLCurrentShiftState;
+  { DeliverMessage returns Message.Result, which TControl.WMMouseWheel sets
+    to 1 only when the control (or its OnMouseWheel handler) took it. }
+  Result := DeliverMessage(ATarget, Mess) <> 0;
+end;
+
+function TCDWidgetSet.WLDeliverWheel(WI: TWaylandWindowInfo;
+  X, Y, Delta: Integer; Horizontal: Boolean): Boolean;
+var
+  Target: TWinControl;
+  C: TControl;
+  Scrolled: TScrollingWinControl;
+  P: TPoint;
+  Step: Integer;
+begin
+  Result := False;
+  if (WI = nil) or (WI.LCLForm = nil) then Exit;
+
+  { A plain mouse has one wheel; Shift is the portable way to ask for the
+    other axis (same convention as GTK/Qt). Only touchpads report a real
+    horizontal axis, which arrives here already flagged. }
+  if (not Horizontal) and (ssShift in WLCurrentShiftState) then
+    Horizontal := True;
+
+  { Route to the control under the cursor -- sending it to the form instead
+    would leave the LCL default, which scrolls the *focused* control and does
+    the wrong thing when the cursor is over a different one. }
+  Target := FindControlWhichReceivedEvent(WI.LCLForm, WI.Children, X, Y);
+  if Target = nil then Target := WI.LCLForm;
+  P := FormPosToControlPos(Target, X, Y);
+  if WLSendWheelMsg(Target, P.X, P.Y, Delta, Horizontal) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  { Nothing consumed it. TControl.WMMouseWheel calls `inherited` when
+    DoMouseWheel returns False, and the chain stops at TWinControl: the LCL
+    does not bubble the wheel to the parent. Native widgetsets do not need
+    one -- GTK/Qt scroll the viewport inside their own widget -- but
+    CustomDrawn has no native viewport, so a wheel over a TScrollBox item (or
+    over the hosted scrollbar itself, which has no wheel handling either)
+    would be dropped and the box would never scroll. Walk up to the nearest
+    scrolling container and move its bar instead. }
+  C := Target;
+  while (C <> nil) and (not (C is TScrollingWinControl)) do
+    C := C.Parent;
+  if C = nil then Exit;
+  Scrolled := TScrollingWinControl(C);
+
+  Step := Mouse.WheelScrollLines;
+  if Step <= 0 then Step := 3;
+  Step := Step * 16;  { ~WheelScrollLines text lines per notch at 96 dpi }
+  if Delta > 0 then Step := -Step;  { wheel up = content moves back }
+  if Horizontal then
+    Scrolled.HorzScrollBar.Position := Scrolled.HorzScrollBar.Position + Step
+  else
+    Scrolled.VertScrollBar.Position := Scrolled.VertScrollBar.Position + Step;
+  Result := True;
+end;
+
 procedure TCDWidgetSet.WLHandlePointerAxis(Sender: TWaylandPointer;
   TimeMs, Axis: LongWord; Value: TWlFixed);
 var
   WI: TWaylandWindowInfo;
   Delta: SmallInt;
-  Target: TWinControl;
+  Horizontal: Boolean;
 begin
   WI := FWlPointerFocus;
   if (WI = nil) or (WI.LCLForm = nil) then Exit;
-  if Axis <> WL_POINTER_AXIS_VERTICAL_SCROLL then Exit;  { TODO: horizontal wheel / touchpad scroll }
+  if Value = 0 then Exit;
+  case Axis of
+    WL_POINTER_AXIS_VERTICAL_SCROLL:   Horizontal := False;
+    WL_POINTER_AXIS_HORIZONTAL_SCROLL: Horizontal := True;
+  else
+    Exit;
+  end;
   { Wayland axis value is wl_fixed in surface units (roughly pixel rows
     scrolled). Wayland convention: positive = scroll down; LCL/Win
-    convention: positive = scroll up; hence the negation. We treat
-    each axis event as one notch -- LCL's WHEEL_DELTA convention. }
-  if Value > 0 then Delta := -120
-  else if Value < 0 then Delta := 120
-  else Exit;
-  { Route to the control under the cursor (same pattern CallbackMouseDown
-    uses). Sending to the form leaves wheel bubbling to LCL's default
-    "scroll the focused control" path, which doesn't do the right
-    thing if the cursor is over a non-focused listbox. }
+    convention: positive = scroll up; hence the negation. Every axis event is
+    rounded to one notch -- LCL's WHEEL_DELTA convention -- which keeps a
+    touchpad's fine-grained stream from turning into a runaway scroll. }
+  if Value > 0 then Delta := -120 else Delta := 120;
+  { The strip above the client area (title bar / menu) is chrome: a wheel
+    there has nowhere to go. }
   if FWlPointerY < WI.DecorHeight + WI.MenuHeight then Exit;
-  Target := FindControlWhichReceivedEvent(WI.LCLForm, WI.Children,
-                                          FWlPointerX,
-                                          FWlPointerY - WI.DecorHeight - WI.MenuHeight);
-  if Target = nil then Target := WI.LCLForm;
-  LCLSendMouseWheelMsg(Target, FWlPointerX,
-                       FWlPointerY - WI.DecorHeight - WI.MenuHeight, Delta,
-                       WLCurrentShiftState);
+  WLDeliverWheel(WI, FWlPointerX, FWlPointerY - WI.DecorHeight - WI.MenuHeight,
+    Delta, Horizontal);
 end;
 
 procedure TCDWidgetSet.WLHandleKeymap(Sender: TWaylandKeyboard;

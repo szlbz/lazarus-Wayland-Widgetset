@@ -34,7 +34,9 @@ type
     lpCocoa,
     lpCustomDrawn,
     lpMUI,
-    lpWayland
+    lpWayland,
+    lpDRMKMS,
+    lpOHOS
     );
 
   TLCLPlatforms = set of TLCLPlatform;
@@ -60,7 +62,9 @@ const
     'cocoa',
     'customdrawn',
     'mui',
-    'wayland'
+    'wayland',
+    'drmkms',
+    'ohos'
     );
 
   LCLPlatformDisplayNames: array[TLCLPlatform] of string = (
@@ -78,7 +82,9 @@ const
     'cocoa',
     'customdrawn (alpha)',
     'MUI',
-    'wayland (native)'
+    'wayland (native)',
+    'drmkms (native)',
+    'ohos (native)'
     );
 
   // Used by GetDefaultLCLWidgetType

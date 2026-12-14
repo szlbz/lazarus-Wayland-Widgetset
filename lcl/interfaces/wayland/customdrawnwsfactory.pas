@@ -106,19 +106,16 @@ implementation
 uses
  CheckLst,
  CustomDrawnWSButtons,
-{ WinCEWSCalendar,}
  customdrawnwschecklst,
  CustomDrawnWSComCtrls,
  CustomDrawnWSControls,
-{ WinCEWSDialogs,}
+ CustomDrawnWSDialogs,
  CustomDrawnWSExtCtrls,
  CustomDrawnWSForms,
-// WinCEWSImgList,
  CustomDrawnWSMenus,
  CustomDrawnWSSpin,
  CustomDrawnWSStdCtrls,
- CustomDrawnWSLazDeviceAPIs{,
- WinCEWSGrids};
+ CustomDrawnWSLazDeviceAPIs;
 
 // imglist
 function RegisterCustomImageListResolution: Boolean; alias : 'WSRegisterCustomImageListResolution';
@@ -182,8 +179,11 @@ end;
 
 function RegisterCustomListView: Boolean; alias : 'WSRegisterCustomListView';
 begin
-//  RegisterWSComponent(TCustomListView, TWinCEWSCustomListView);
-  Result := False;
+  { The LCL list view owns no painting and no input handling at all:
+    without a widgetset class here even creating the handle raises an
+    access violation (WidgetSetClass is nil and the LCL calls it). }
+  RegisterWSComponent(TCustomListView, TCDWSListView);
+  Result := True;
 end;
 
 function RegisterCustomProgressBar: Boolean; alias : 'WSRegisterCustomProgressBar';
@@ -226,8 +226,11 @@ end;
 // calendar
 function RegisterCustomCalendar: Boolean; alias : 'WSRegisterCustomCalendar';
 begin
-//  RegisterWSComponent(TCustomCalendar, TWinCEWSCustomCalendar);
-  Result := False;
+  { TCalendar paints itself (TCustomGrid descendant) but pushes its
+    settings through the WS class, so a registered no-op class is
+    mandatory -- a nil WidgetSetClass crashes on SetProps. }
+  RegisterWSComponent(TCustomCalendar, TCDWSCustomCalendar);
+  Result := True;
 end;
 
 // dialogs
@@ -244,22 +247,26 @@ end;
 
 function RegisterOpenDialog: Boolean; alias : 'WSRegisterOpenDialog';
 begin
-  Result := False;
+  RegisterWSComponent(TOpenDialog, TCDWSOpenDialog);
+  Result := True;
 end;
 
 function RegisterSaveDialog: Boolean; alias : 'WSRegisterSaveDialog';
 begin
-  Result := False;
+  RegisterWSComponent(TSaveDialog, TCDWSSaveDialog);
+  Result := True;
 end;
 
 function RegisterSelectDirectoryDialog: Boolean; alias : 'WSRegisterSelectDirectoryDialog';
 begin
-  Result := False;
+  RegisterWSComponent(TSelectDirectoryDialog, TCDWSSelectDirectoryDialog);
+  Result := True;
 end;
 
 function RegisterColorDialog: Boolean; alias : 'WSRegisterColorDialog';
 begin
-  Result := False;
+  RegisterWSComponent(TColorDialog, TCDWSColorDialog);
+  Result := True;
 end;
 
 function RegisterColorButton: Boolean; alias : 'WSRegisterColorButton';
@@ -269,7 +276,8 @@ end;
 
 function RegisterFontDialog: Boolean; alias : 'WSRegisterFontDialog';
 begin
-  Result := False;
+  RegisterWSComponent(TFontDialog, TCDWSFontDialog);
+  Result := True;
 end;
 
 function RegisterTaskDialog: Boolean; alias : 'WSRegisterTaskDialog';

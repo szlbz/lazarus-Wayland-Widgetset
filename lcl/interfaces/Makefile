@@ -389,7 +389,7 @@ endif
 export LCL_PLATFORM
 override DEFAULT_DIR=$(LCL_PLATFORM)
 ifeq ($(CPU_OS_TARGET),i386-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),i386-go32v2)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -461,7 +461,7 @@ ifeq ($(CPU_OS_TARGET),i386-aros)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),m68k-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),m68k-netbsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -488,7 +488,7 @@ ifeq ($(CPU_OS_TARGET),m68k-human68k)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),powerpc-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),powerpc-netbsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -515,7 +515,7 @@ ifeq ($(CPU_OS_TARGET),powerpc-aix)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),sparc-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),sparc-netbsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -527,7 +527,7 @@ ifeq ($(CPU_OS_TARGET),sparc-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),x86_64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),x86_64-freebsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -566,7 +566,7 @@ ifeq ($(CPU_OS_TARGET),x86_64-dragonfly)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),arm-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),arm-netbsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -602,7 +602,7 @@ ifeq ($(CPU_OS_TARGET),arm-ios)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),powerpc64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),powerpc64-freebsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -620,16 +620,16 @@ ifeq ($(CPU_OS_TARGET),avr-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),armeb-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),armeb-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),mips-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),mipsel-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),mipsel-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -641,10 +641,10 @@ ifeq ($(CPU_OS_TARGET),mipsel-ps1)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),mips64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),mips64el-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),jvm-java)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -662,7 +662,7 @@ ifeq ($(CPU_OS_TARGET),i8086-win16)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),aarch64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),aarch64-freebsd)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -698,10 +698,10 @@ ifeq ($(CPU_OS_TARGET),wasm32-wasip2)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),sparc64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),riscv32-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),riscv32-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -710,13 +710,13 @@ ifeq ($(CPU_OS_TARGET),riscv32-freertos)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),riscv64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),riscv64-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),xtensa-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifeq ($(CPU_OS_TARGET),xtensa-embedded)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
@@ -737,7 +737,7 @@ ifeq ($(CPU_OS_TARGET),z80-amstradcpc)
 override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
 endif
 ifeq ($(CPU_OS_TARGET),loongarch64-linux)
-override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+override TARGET_DIRS+=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland  drmkms
 endif
 ifdef REQUIRE_UNITSDIR
 override UNITSDIR+=$(REQUIRE_UNITSDIR)
@@ -2412,6 +2412,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),i386-go32v2)
 TARGET_DIRS_GTK=1
@@ -2820,6 +2821,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),m68k-netbsd)
 TARGET_DIRS_GTK=1
@@ -2973,6 +2975,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),powerpc-netbsd)
 TARGET_DIRS_GTK=1
@@ -3126,6 +3129,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),sparc-netbsd)
 TARGET_DIRS_GTK=1
@@ -3194,6 +3198,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),x86_64-freebsd)
 TARGET_DIRS_GTK=1
@@ -3415,6 +3420,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),arm-netbsd)
 TARGET_DIRS_GTK=1
@@ -3619,6 +3625,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),powerpc64-freebsd)
 TARGET_DIRS_GTK=1
@@ -3721,6 +3728,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),armeb-embedded)
 TARGET_DIRS_GTK=1
@@ -3755,6 +3763,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),mipsel-linux)
 TARGET_DIRS_GTK=1
@@ -3772,6 +3781,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),mipsel-embedded)
 TARGET_DIRS_GTK=1
@@ -3840,6 +3850,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),mips64el-linux)
 TARGET_DIRS_GTK=1
@@ -3857,6 +3868,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),jvm-java)
 TARGET_DIRS_GTK=1
@@ -3959,6 +3971,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),aarch64-freebsd)
 TARGET_DIRS_GTK=1
@@ -4163,6 +4176,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),riscv32-linux)
 TARGET_DIRS_GTK=1
@@ -4180,6 +4194,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),riscv32-embedded)
 TARGET_DIRS_GTK=1
@@ -4231,6 +4246,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),riscv64-embedded)
 TARGET_DIRS_GTK=1
@@ -4265,6 +4281,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifeq ($(CPU_OS_TARGET),xtensa-embedded)
 TARGET_DIRS_GTK=1
@@ -4384,6 +4401,7 @@ TARGET_DIRS_COCOA=1
 TARGET_DIRS_CUSTOMDRAWN=1
 TARGET_DIRS_MUI=1
 TARGET_DIRS_WAYLAND=1
+TARGET_DIRS_DRMKMS=1
 endif
 ifdef TARGET_DIRS_GTK
 gtk_all:
@@ -5059,6 +5077,51 @@ wayland_makefiles:
 wayland:
 	$(MAKE) -C wayland all
 .PHONY: wayland_all wayland_debug wayland_smart wayland_release wayland_units wayland_examples wayland_shared wayland_install wayland_sourceinstall wayland_exampleinstall wayland_distinstall wayland_zipinstall wayland_zipsourceinstall wayland_zipexampleinstall wayland_zipdistinstall wayland_clean wayland_distclean wayland_cleanall wayland_info wayland_makefiles wayland
+endif
+ifdef TARGET_DIRS_DRMKMS
+drmkms_all:
+	$(MAKE) -C drmkms all
+drmkms_debug:
+	$(MAKE) -C drmkms debug
+drmkms_smart:
+	$(MAKE) -C drmkms smart
+drmkms_release:
+	$(MAKE) -C drmkms release
+drmkms_units:
+	$(MAKE) -C drmkms units
+drmkms_examples:
+	$(MAKE) -C drmkms examples
+drmkms_shared:
+	$(MAKE) -C drmkms shared
+drmkms_install:
+	$(MAKE) -C drmkms install
+drmkms_sourceinstall:
+	$(MAKE) -C drmkms sourceinstall
+drmkms_exampleinstall:
+	$(MAKE) -C drmkms exampleinstall
+drmkms_distinstall:
+	$(MAKE) -C drmkms distinstall
+drmkms_zipinstall:
+	$(MAKE) -C drmkms zipinstall
+drmkms_zipsourceinstall:
+	$(MAKE) -C drmkms zipsourceinstall
+drmkms_zipexampleinstall:
+	$(MAKE) -C drmkms zipexampleinstall
+drmkms_zipdistinstall:
+	$(MAKE) -C drmkms zipdistinstall
+drmkms_clean:
+	$(MAKE) -C drmkms clean
+drmkms_distclean:
+	$(MAKE) -C drmkms distclean
+drmkms_cleanall:
+	$(MAKE) -C drmkms cleanall
+drmkms_info:
+	$(MAKE) -C drmkms info
+drmkms_makefiles:
+	$(MAKE) -C drmkms makefiles
+drmkms:
+	$(MAKE) -C drmkms all
+.PHONY: drmkms_all drmkms_debug drmkms_smart drmkms_release drmkms_units drmkms_examples drmkms_shared drmkms_install drmkms_sourceinstall drmkms_exampleinstall drmkms_distinstall drmkms_zipinstall drmkms_zipsourceinstall drmkms_zipexampleinstall drmkms_zipdistinstall drmkms_clean drmkms_distclean drmkms_cleanall drmkms_info drmkms_makefiles drmkms
 endif
 all: $(addsuffix _all,$(DEFAULT_DIR))
 debug: $(addsuffix _debug,$(DEFAULT_DIR))

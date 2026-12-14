@@ -160,6 +160,8 @@ cleanall: clean
 	$(MAKE) -C interfaces/wince clean
 	$(MAKE) -C interfaces/mui clean
 	$(MAKE) -C interfaces/wayland clean
+	$(MAKE) -C interfaces/drmkms clean
+	$(MAKE) -C interfaces/ohos clean
 
 distclean: clean
         ${DELTREE} units/*

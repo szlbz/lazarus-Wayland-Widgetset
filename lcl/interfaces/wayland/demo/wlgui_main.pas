@@ -11,18 +11,18 @@ unit wlgui_main;
 { Temporary diagnostic switch: when defined the form fires one synthetic
   click on the combobox arrow a few seconds after activation, so the
   dropdown path can be traced without an input-injection tool. }
-{.$define WLDEMO_AUTOTEST}
+{$define WLDEMO_AUTOTEST}
 
 interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,
-  Menus, Clipbrd, ComCtrls, LCLProc
+  Menus, Clipbrd, ComCtrls, LCLProc, customdrawn_common
   {$ifdef WLDEMO_AUTOTEST}, LCLMessageGlue, CustomDrawnProc,
   CustomDrawnControls{$endif};
 
-const
-  WLEventLog = '/home/lbz/wltest/events.log';
+//const
+//  WLEventLog = '/home/lbz/wltest/events.log';
 
 type
 
@@ -30,6 +30,8 @@ type
 
   TDemoForm = class(TForm)
     FCombo: TComboBox;
+    LabelPalette: TLabel;
+    PaletteCombo: TComboBox;
     MainMenu1: TMainMenu;
     FileMenu: TMenuItem;
     ExitItem: TMenuItem;
@@ -58,8 +60,12 @@ type
     TabSheet2: TTabSheet;
     TrackBar1: TTrackBar;
     procedure FormActivate(Sender: TObject);
+    procedure PaletteComboChange(Sender: TObject);
     procedure ButtonClick(Sender: TObject);
     procedure ShowMessageClick(Sender: TObject);
+    procedure HintClick(Sender: TObject);
+    procedure MessageDlgClick(Sender: TObject);
+    procedure InputBoxClick(Sender: TObject);
     procedure CopyClick(Sender: TObject);
     procedure PasteClick(Sender: TObject);
     procedure ClearClick(Sender: TObject);
@@ -111,6 +117,8 @@ implementation
 {$R *.lfm}
 
 constructor TDemoForm.Create(AOwner: TComponent);
+var
+  B: TButton;
 begin
   inherited Create(AOwner);
   { The Lazarus designer runs on the win32 IDE while this project is built
@@ -122,6 +130,22 @@ begin
   then
     SetBounds(80, 60, 760, 560);
   FClickCount := 0;
+  { Runtime verification entries for Hint / MessageDlg / InputBox. }
+  B := TButton.Create(Self);
+  B.Parent := Self;
+  B.SetBounds(500, 123, 150, 45);
+  B.Caption := '悬浮提示';
+  B.OnClick := @HintClick;
+  B := TButton.Create(Self);
+  B.Parent := Self;
+  B.SetBounds(660, 123, 150, 45);
+  B.Caption := 'MessageDlg';
+  B.OnClick := @MessageDlgClick;
+  B := TButton.Create(Self);
+  B.Parent := Self;
+  B.SetBounds(820, 123, 180, 45);
+  B.Caption := 'InputBox';
+  B.OnClick := @InputBoxClick;
   ActiveControl := FEdit;
   Log('Wayland LCL 综合演示已启动');
   {$ifdef WLDEMO_AUTOTEST}
@@ -254,6 +278,11 @@ begin
   FStatus.Caption := AMessage;
 end;
 
+procedure TDemoForm.PaletteComboChange(Sender: TObject);
+begin
+  SetCDFlatPalette(TCDFlatPaletteKind(PaletteCombo.ItemIndex));
+end;
+
 procedure TDemoForm.ButtonClick(Sender: TObject);
 begin
   Inc(FClickCount);
@@ -265,6 +294,41 @@ procedure TDemoForm.ShowMessageClick(Sender: TObject);
 begin
   ShowMessage('编辑框内容：' + FEdit.Text);
   Log('已显示消息对话框');
+end;
+
+procedure TDemoForm.HintClick(Sender: TObject);
+var
+  H: THintWindow;
+  R: TRect;
+  S: string;
+begin
+  S := '悬浮提示：THintWindow 自绘窗口';
+  H := THintWindow.Create(Self);
+  R := H.CalcHintRect(420, S, nil);
+  OffsetRect(R, 500, 200);
+  H.ActivateHint(R, S);
+  SetStatus('已创建 THintWindow 并显示提示');
+  Log('已创建 THintWindow 并显示提示');
+end;
+
+procedure TDemoForm.MessageDlgClick(Sender: TObject);
+var
+  R: TModalResult;
+begin
+  R := MessageDlg('验证 MessageDlg',
+    '这是一个 MessageDlg 测试。' + LineEnding + '请选择“是”或“否”。',
+    mtConfirmation, [mbYes, mbNo], 0);
+  SetStatus('MessageDlg 返回：' + IntToStr(Ord(R)));
+  Log('MessageDlg 返回：' + IntToStr(Ord(R)));
+end;
+
+procedure TDemoForm.InputBoxClick(Sender: TObject);
+var
+  V: string;
+begin
+  V := InputBox('验证 InputBox', '请输入内容：', FEdit.Text);
+  SetStatus('InputBox 返回：' + V);
+  Log('InputBox 返回：' + V);
 end;
 
 procedure TDemoForm.CopyClick(Sender: TObject);

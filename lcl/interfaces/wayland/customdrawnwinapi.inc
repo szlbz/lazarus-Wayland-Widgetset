@@ -384,7 +384,7 @@ begin
   {$endif}
 
   // brush color
-  lBrush.FPColor := TColorToFPColor(LogBrush.lbColor);
+  lBrush.FPColor := TColorToFPColor(ColorToRGB(LogBrush.lbColor)); { resolve system colours }
 
   // brush style
   case LogBrush.lbStyle of
@@ -666,7 +666,7 @@ begin
       [LogPen.lopnStyle, LogPen.lopnColor, Result]));
   {$endif}
 
-  lPen.FPColor := TColorToFPColor(LogPen.lopnColor);
+  lPen.FPColor := TColorToFPColor(ColorToRGB(LogPen.lopnColor)); { resolve system colours }
 
   case LogPen.lopnStyle and PS_STYLE_MASK of
     PS_SOLID:     lPen.Style := psSolid;
@@ -2597,12 +2597,33 @@ end;
   Left and Top are always 0,0
  ------------------------------------------------------------------------------}
 function TCDWidgetSet.GetClientRect(handle : HWND; var ARect : TRect) : Boolean;
+var
+  Bars: TCDScrollBars;
+  HBar, VBar: TScrollBar;
 begin
   {$ifdef VerboseCDWinAPI}
   DebugLn(Format('[WinAPI GetClientRect] Handle=%x', [Handle]));
   {$endif}
   GetClientBounds(Handle, ARect);
   OffsetRect(ARect, -ARect.Left, -ARect.Top);
+
+  { Hosted scrollbars are LCL children painted inside the client rect.
+    LCL's TScrollingWinControl computes scroll Page via
+    ClientSizeWithBar/WithoutBar assuming bars live in the non-client area.
+    Leaving them in ClientRect makes Page too large on every scrolling
+    control, so the thumb reaches the track end while the last row stays
+    hidden. Apply the subtraction at the single entry point shared by all
+    WS classes; TCDScrollBars.UpdateBarBounds adds the sizes back. }
+  Bars := FindScrollBars(Handle);
+  if Bars <> nil then
+  begin
+    HBar := Bars.GetBar(SB_HORZ);
+    VBar := Bars.GetBar(SB_VERT);
+    if (HBar <> nil) and HBar.Visible then
+      ARect.Bottom := Max(ARect.Top, ARect.Bottom - HBar.Height);
+    if (VBar <> nil) and VBar.Visible then
+      ARect.Right := Max(ARect.Left, ARect.Right - VBar.Width);
+  end;
 
   Result := True;
 end;
@@ -5315,8 +5336,11 @@ begin
   if Bars = nil then Exit;
   Bars.StoreParams(SBStyle, ScrollInfo);
   Bar := Bars.GetBar(SBStyle);
-  if Bar <> nil then Result := Bar.Position
-  else if (ScrollInfo.fMask and SIF_POS) <> 0 then Result := ScrollInfo.nPos;
+  { LCL uses our return value as its authoritative FPosition; the host
+    TScrollBar clamps Position to a transient layout Max. Echo the already
+    clamped nPos like a native SetScrollInfo so both axes reach the end. }
+  if (ScrollInfo.fMask and SIF_POS) <> 0 then Result := ScrollInfo.nPos
+  else if Bar <> nil then Result := Bar.Position;
 end;
 
 function TCDWidgetSet.GetScrollInfo(Handle: HWND; BarFlag: Integer;
@@ -6016,7 +6040,9 @@ begin
   if LazDC.Font <> nil then
   begin
     Result := FPColorToTColorRef(LazDC.Font.FPColor);
-    LazDC.Font.FPColor := TColorToFPColor(Color);
+    { Resolve system colours through the live drawer palette on every draw.
+      Otherwise clWindowText/clBtnText stay black after a dark switch. }
+    LazDC.Font.FPColor := TColorToFPColor(ColorToRGB(TColor(Color)));
   end;
 end;
 

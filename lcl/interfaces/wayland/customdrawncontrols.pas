@@ -1,4 +1,4 @@
-{ Local modifications by Qiufeng, Wayland Widgetset Maintainer (QQ: 315795176),
+{ Local modifications by Qiufeng, DRM/KMS Widgetset Maintainer (QQ: 315795176),
   2026-12-01. Upstream original copyright stays with its respective authors.
   See docs/04-Source-Provenance-and-Acknowledgment.md. }
 {
@@ -25,7 +25,10 @@ uses
   LCLType, LCLProc, LCLIntf, LCLMessageGlue, LMessages, Messages,
   Forms, Graphics, Controls,
   // Other LCL units are only for types
-  StdCtrls, ExtCtrls, ComCtrls, Buttons,
+  StdCtrls, ExtCtrls, ComCtrls, Buttons, ImgList, Calendar, DateUtils,
+  // Clipboard for the Ctrl+C / Ctrl+X / Ctrl+V handling the LCL leaves to
+  // the widgetset (lcReceivesLMClearCutCopyPasteReliably is NO).
+  Clipbrd,
   //
   customdrawndrawers;
 
@@ -218,6 +221,14 @@ type
       mouse press on the bar scrolls instead of moving the caret. }
     FScrollDragging: Boolean;
     FScrollGrabOffset: Integer;
+    { Horizontal bar: same idea, dragged along X. }
+    FHorzScrollDragging: Boolean;
+    FHorzScrollGrabOffset: Integer;
+    { Mirrors TCustomMemo.ScrollBars. ssBoth / ssHorizontal / ssAuto* enable
+      the horizontal bar; anything else keeps it hidden. Defaults to enabled
+      for multiline edits because the LCL only calls SetScrollbars when the
+      property changes away from its own default. }
+    FScrollBars: TScrollStyle;
     FCaretTimer: TTimer;
     FLines: TStrings;
     FOnChange: TNotifyEvent;
@@ -239,12 +250,22 @@ type
     procedure SetText(AValue: string);
     procedure SetPasswordChar(AValue: Char);
     procedure LinesChanged(Sender: TObject);
+    { Clipboard shortcuts. Kept private so the widgetset class cannot bypass
+      the multiline-aware selection handling. }
+    procedure DoCopyToClipboard;
+    procedure DoCutToClipboard;
+    procedure DoPasteFromClipboard;
     function MousePosToCaretPos(X, Y: Integer): TPoint;
     { Metrics of the self-drawn vertical scrollbar (same geometry the
       drawer uses). Returns False when this control has no scrollbar. }
     function ScrollBarMetrics(out ATrackTop, ATrackH, AThumbTop,
       AThumbH: Integer): Boolean;
     procedure ScrollBarMoveThumb(AThumbTop, ATrackTop, ATrackH, AThumbH: Integer);
+    { Same pair for the horizontal bar (track left/width, thumb left/width). }
+    function HorzScrollBarMetrics(out ATrackLeft, ATrackW, AThumbLeft,
+      AThumbW: Integer): Boolean;
+    procedure HorzScrollBarMoveThumb(AThumbLeft, ATrackLeft, ATrackW,
+      AThumbW: Integer);
   protected
     FEditState: TCDEditStateEx; // Points to the same object as FStateEx, so don't Free!
     function GetControlId: TCDControlID; override;
@@ -267,6 +288,8 @@ type
     procedure MouseLeave; override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint): Boolean; override;
+    function DoMouseWheelHorz(Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -284,6 +307,17 @@ type
     function GetSelLength: Integer;
     procedure SetSelStartX(ANewX: Integer);
     procedure SetSelLength(ANewLength: Integer);
+    { Replace the selection with AText, at the caret when nothing is
+      selected. Multiline aware: embedded line breaks split Lines. This is
+      the entry point TCDWSCustomEdit.SetSelText delegates to, so paste
+      (Ctrl+V, SelText := Clipboard) lands where the caret is instead of
+      being spliced into the whole-text byte stream. }
+    procedure DoSetSelText(const AText: string);
+    { The current selection as text, so Copy/Cut can hand it to the
+      clipboard without going through the LCL's whole-text GetSelText. }
+    function GetSelText: string;
+    { TCustomMemo.ScrollBars mirror; enables/disables the horizontal bar. }
+    procedure SetScrollBars(AValue: TScrollStyle);
     property CaretPos: TPoint read GetCaretPos write SetCaretPost;
     // IME pre-edit text. Drawn inline at the caret with an underline
     // but NOT inserted into Lines until the IME commits. Setter
@@ -774,50 +808,151 @@ type
     property OnClickCheck: TCDCheckListBoxClickEvent read FOnClickCheck write FOnClickCheck;
   end;
 
-  { TCDListView }
+  { TCDCalendar -- the month view for TCustomCalendar.
 
-  TCDListView = class(TCDScrollableControl)
+    TCustomCalendar has no paint code at all: the LCL expects the
+    widgetset to draw the whole control and to report back the date it
+    currently shows.  This class owns that date, draws a standard month
+    grid (title with previous/next arrows, weekday row, 6x7 day cells)
+    and turns clicks and keystrokes into a new date, then notifies the
+    LCL through LM_CHANGED so OnChange / OnDayChanged fire. }
+
+  TCDCalendar = class(TCDControl)
   private
-    //DragDropStarted: boolean;
-    // fields
-    FColumns: TListColumns;
-    //FIconOptions: TIconOptions;
-    FListItems: TCDListItems;
-    //FProperties: TListViewProperties;
-    FShowColumnHeader: Boolean;
-    FViewStyle: TViewStyle;
-    function GetProperty(AIndex: Integer): Boolean;
-    procedure SetColumns(AValue: TListColumns);
-    procedure SetProperty(AIndex: Integer; AValue: Boolean);
-    procedure SetShowColumnHeader(AValue: Boolean);
-    procedure SetViewStyle(AValue: TViewStyle);
+    FLCL: TCustomCalendar;
+    FDate: TDateTime;
+    FDisplay: TDisplaySettings;
+    FFirstDow: TCalDayOfWeek;
+    FMinDate, FMaxDate: TDateTime;
+    FHasMin, FHasMax: Boolean;
+    FHotDay: Integer;
+    function  FirstColDow: Integer;
+    function  HeaderRect: TRect;
+    function  WeekRowRect: TRect;
+    function  CellRect(ACol, ARow: Integer): TRect;
+    procedure SetDate(AValue: TDateTime);
+    procedure ShiftMonth(ADelta: Integer);
+    procedure ShiftDay(ADelta: Integer);
+    procedure NotifyLCL;
+    procedure DrawTriangle(ACanvas: TCanvas; const R: TRect; ALeft: Boolean);
   protected
-{    // keyboard
-    procedure DoEnter; override;
-    procedure DoExit; override;
-    procedure KeyDown(var Key: word; Shift: TShiftState); override;
-    procedure KeyUp(var Key: word; Shift: TShiftState); override;
-    // mouse
+    procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
       X, Y: integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: integer); override;
-    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: integer); override;
-    procedure MouseEnter; override;
-    procedure MouseLeave; override;}
+    procedure KeyDown(var Key: word; Shift: TShiftState); override;
+    function  DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint): Boolean; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    { row/column hit test: index = Row * 7 + Col, -1 outside the grid }
+    function  CellAt(X, Y: Integer): Integer;
+    property LCLCalendar: TCustomCalendar read FLCL write FLCL;
+    property SelectedDate: TDateTime read FDate write SetDate;
+    property Display: TDisplaySettings read FDisplay write FDisplay;
+    property FirstDow: TCalDayOfWeek read FFirstDow write FFirstDow;
+    property MinDate: TDateTime read FMinDate write FMinDate;
+    property MaxDate: TDateTime read FMaxDate write FMaxDate;
+    property HasMin: Boolean read FHasMin write FHasMin;
+    property HasMax: Boolean read FHasMax write FHasMax;
+  end;
+
+  { TCDListView -- the customdrawn host for TCustomListView.
+
+    The LCL TCustomListView delegates every visual and interaction
+    detail to the widgetset (it has no Paint of its own), so this class
+    is the whole control: header, rows, selection, checkboxes, icons,
+    scrollbars, mouse and keyboard.  Item data is *not* copied: the
+    paint code walks the LCL TListItems directly (FLCL.Items), which
+    keeps the two sides from drifting apart when the application edits
+    captions or sub-items.
+
+    Supported view styles: vsList, vsReport (with column header, click
+    to sort through SortColumn/SortDirection + OnCompare), vsIcon and
+    vsSmallIcon (grid layout, LargeImages/SmallImages). }
+
+  TCDListView = class(TCDScrollableControl)
+  private
+    FLCL: TCustomListView;
+    FTop: Integer;        { index of the first visible row }
+    FLeft: Integer;       { horizontal pixel offset }
+    FHot: Integer;        { row under the mouse, for hot tracking }
+    FHeaderDown: Integer; { column header pressed, -1 when none }
+    FVirtualCount: Integer;
+    FColumns: TListColumns;
+    FListItems: TCDListItems;
+    FShowColumnHeader: Boolean;
+    FViewStyle: TViewStyle;
+    FColWidths: array of Integer;
+    procedure SetColumns(AValue: TListColumns);
+    procedure SetShowColumnHeader(AValue: Boolean);
+    procedure SetViewStyle(AValue: TViewStyle);
+    function  ItemCount: Integer;
+    function  RowHeight: Integer;
+    function  HeaderHeight: Integer;
+    function  VisRows: Integer;
+    function  ColWidth(AIndex: Integer): Integer;
+    function  ColCount: Integer;
+    function  TotalColsWidth: Integer;
+    function  BodyRect: TRect;
+
+    procedure SetTop(AValue: Integer);
+    procedure SetLeft(AValue: Integer);
+    procedure SyncScrollBars;
+    procedure VScrollChange(Sender: TObject);
+    procedure HScrollChange(Sender: TObject);
+    procedure EnsureRowVisible(AIndex: Integer);
+    procedure ClickSelect(AIndex: Integer; Shift: TShiftState);
+    procedure ToggleCheck(AIndex: Integer);
+    procedure DrawHeader(ACanvas: TCanvas);
+    procedure DrawReportRow(ACanvas: TCanvas; AIndex: Integer; const ARect: TRect);
+    procedure DrawIconRow(ACanvas: TCanvas; AIndex: Integer; AWidth: Integer);
+    procedure ColumnHeaderClick(AX: Integer);
   protected
     FLVState: TCDListViewStateEx;
     function GetControlId: TCDControlID; override;
     procedure CreateControlStateEx; override;
     procedure PrepareControlStateEx; override;
+    procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
+      X, Y: integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState;
+      X, Y: integer); override;
+    procedure MouseLeave; override;
+    procedure KeyDown(var Key: word; Shift: TShiftState); override;
+    function  DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint): Boolean; override;
+    procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { Set by the widgetset once the LCL control exists.  Reading the
+      items live means no synchronisation calls are needed. }
+    property LCLListView: TCustomListView read FLCL write FLCL;
+    { OwnerData (virtual) mode: the LCL holds no TListItem objects, only
+      a count, which the widgetset reports through SetItemsCount. }
+    property VirtualCount: Integer read FVirtualCount write FVirtualCount;
+    procedure InvalidateScrollBars;
+    function VisibleRowCount: Integer;
+    function TopItemIndex: Integer;
+    { geometry, also used by the widgetset to answer LCL queries }
+    function  ItemAtY(AY: Integer): Integer;
+    function  ColumnAtX(AX: Integer): Integer;
+    function  RowRect(AIndex: Integer): TRect;
+    function  ColRect(AIndex: Integer): TRect;
+    { Column widths are cached here: TListColumn.Width queries the
+      widgetset, so reading it from the widgetset (or from the painter)
+      would recurse.  The LCL pushes every change through
+      ColumnSetWidth. }
+    procedure SetColWidth(AIndex, AValue: Integer);
+    function  GetColWidth(AIndex: Integer): Integer;
+    procedure ResetColWidths;
   published
     property Color;
     property TabStop default True;
     property Columns: TListColumns read FColumns write SetColumns;
     property Enabled;
-    //property GridLines: Boolean index Ord(lvpGridLines) read GetProperty write SetProperty default False;
     property Items: TCDListItems read FListItems;
     property ScrollBars;
     property ShowColumnHeader: Boolean read FShowColumnHeader write SetShowColumnHeader default True;
@@ -1064,8 +1199,43 @@ type
 
 implementation
 
+{ CD_OHOS_FLAT: return the border colour of the active drawer's palette.
+  The flat drawer sets WindowFrame to the neutral flat border; the classic
+  drawer keeps the system window-frame colour. Using the palette keeps these
+  hand-painted widgetset controls in sync with the selected drawer style. }
+function FlatBorderColor: TColor;
+var
+  D: TCDDrawer;
+begin
+  D := GetDefaultDrawer();
+  if (D <> nil) and (D.Palette.WindowFrame <> 0) then
+    Result := D.Palette.WindowFrame
+  else
+    Result := clBtnShadow;
+end;
+
+function FlatHighlightColor: TColor;
+var
+  D: TCDDrawer;
+begin
+  D := GetDefaultDrawer();
+  if (D <> nil) and (D.Palette.color3DLight <> 0) then
+    Result := D.Palette.color3DLight
+  else
+    Result := clBtnHighlight;
+end;
+
 const
   sTABSHEET_DEFAULT_NAME = 'CTabSheet';
+
+  { Memo scroll bar geometry. Must stay in sync with the drawer
+    (customdrawn_common.pas DrawEdit) and with DrawScrollBar itself: 17 px
+    wide bars with 17 px arrow buttons at either end, 16 px minimum thumb.
+    Declared here, before the first user, because the edit methods below need
+    it for hit-testing and for the text-area width. }
+  CD_SCROLLBAR_WIDTH     = 17;
+  CD_SCROLLBAR_TRACK_TOP = 17;
+  CD_SCROLLBAR_MIN_THUMB = 16;
 
 { TCDControl }
 
@@ -1147,7 +1317,17 @@ begin
   FStateEx.FPRGBColor := TColorToFPColor(FStateEx.RGBColor);
 
   FStateEx.Caption := Caption;
+  { LCL resolves the control font colour once at creation (clWindowText /
+    clBtnText) and never re-resolves it when the flat palette is switched at
+    runtime. Re-apply the live drawer's text colour here so labels, groupbox
+    captions, checkboxes and radio buttons stay legible on dark palettes.
+    With the classic drawer this equals the native WindowText/BtnText colour,
+    so the original appearance is preserved. }
   FStateEx.Font := Font;
+  if csfEnabled in FState then
+    FStateEx.Font.Color := FDrawer.Palette.WindowText
+  else
+    FStateEx.Font.Color := FDrawer.Palette.GrayText;
   FStateEx.AutoSize := AutoSize;
 end;
 
@@ -1304,7 +1484,6 @@ end;
 procedure TCDComboBox.MouseDown(Button: TMouseButton; Shift: TShiftState; X,
   Y: integer);
 begin
-  WriteLn(StdErr, 'COMBO down X=', X, ' Y=', Y, ' W=', Width, ' H=', Height);
   if (X > Width - Height) then
   begin
     FIsClickingButton := True;
@@ -1319,7 +1498,6 @@ end;
 procedure TCDComboBox.MouseUp(Button: TMouseButton; Shift: TShiftState; X,
   Y: integer);
 begin
-  WriteLn(StdErr, 'COMBO up X=', X, ' Y=', Y, ' clicking=', FIsClickingButton);
   if FIsClickingButton then
   begin
     FIsClickingButton := False;
@@ -1333,7 +1511,21 @@ begin
         includes Left/Top); passing Left/Top again double-offsets the
         anchor, so the popup lands away from the combo and never receives
         clicks. Anchor at the control's own bottom-left instead. }
-      LCLIntf.ShowSelectItemDialog(FItems, Self.ClientToScreen(Point(0, Height)));
+      CDSelectItemWidth := Width;
+      try
+        LCLIntf.ShowSelectItemDialog(FItems,
+          Self.ClientToScreen(Point(0, Height)));
+        if GetEnvironmentVariable('DRM_POPUP_LOG') <> '' then
+        begin
+          WriteLn(StdErr, 'DRM combo: bounds=', Left, ',', Top, ' ',
+            Width, 'x', Height, ' clientorigin=', ClientOrigin.X, ',',
+            ClientOrigin.Y, ' anchor=', ClientToScreen(Point(0, Height)).X,
+            ',', ClientToScreen(Point(0, Height)).Y);
+          Flush(StdErr);
+        end;
+      finally
+        CDSelectItemWidth := 0;
+      end;
 
       Exit;
     end;
@@ -1863,10 +2055,13 @@ procedure TCDEdit.DoManageVisibleTextStart;
 var
   lVisibleText, lLineText: String;
   lVisibleTextCharCount: Integer;
-  lAvailableWidth: Integer;
+  lAvailableWidth, lMaxStartY, lVisibleLines: Integer;
+  i, lAcc: Integer;
 begin
   // Moved to the left and we need to adjust the text start
   FEditState.VisibleTextStart.X := Min(FEditState.CaretPos.X+1, FEditState.VisibleTextStart.X);
+  if FEditState.VisibleTextStart.X < 1 then
+    FEditState.VisibleTextStart.X := 1;
 
   // Moved to the right and we need to adjust the text start
   lLineText := GetCurrentLine();
@@ -1874,14 +2069,49 @@ begin
   lAvailableWidth := Width
    - FDrawer.GetMeasures(TCDEDIT_LEFT_TEXT_SPACING)
    - FDrawer.GetMeasures(TCDEDIT_RIGHT_TEXT_SPACING);
-  lVisibleTextCharCount := Canvas.TextFitInfo(lVisibleText, lAvailableWidth);
+  { The text area ends where the vertical bar begins. Measuring against the
+    full Width let the caret scroll into the strip hidden under the bar. }
+  if FEditState.VertBarVisible then
+    Dec(lAvailableWidth, CD_SCROLLBAR_WIDTH);
+  if lAvailableWidth < 1 then lAvailableWidth := 1;
+  { Measure glyph by glyph. Canvas.TextFitInfo goes through the widgetset's
+    GetTextExtentExPoint, which for this backend returns a useless count (see
+    the same note in DrawEdit), so the caret used to scroll with a bogus
+    "how many characters fit" number. }
+  Canvas.Font := Font;
+  lVisibleTextCharCount := 0;
+  lAcc := 0;
+  for i := 1 to UTF8Length(lVisibleText) do
+  begin
+    lAcc := lAcc + Canvas.TextWidth(UTF8Copy(lVisibleText, i, 1));
+    if lAcc > lAvailableWidth then Break;
+    lVisibleTextCharCount := i;
+  end;
+  if lVisibleTextCharCount < 1 then lVisibleTextCharCount := 1;
   FEditState.VisibleTextStart.X := Max(FEditState.CaretPos.X-lVisibleTextCharCount+1, FEditState.VisibleTextStart.X);
+  if FEditState.MaxVisibleTextStartX > 0 then
+    FEditState.VisibleTextStart.X := Min(FEditState.VisibleTextStart.X,
+                                        FEditState.MaxVisibleTextStartX);
+  if FEditState.VisibleTextStart.X < 1 then
+    FEditState.VisibleTextStart.X := 1;
 
   // Moved upwards and we need to adjust the text start
   FEditState.VisibleTextStart.Y := Min(FEditState.CaretPos.Y, FEditState.VisibleTextStart.Y);
 
-  // Moved downwards and we need to adjust the text start
-  FEditState.VisibleTextStart.Y := Max(FEditState.CaretPos.Y-FEditState.FullyVisibleLinesCount, FEditState.VisibleTextStart.Y);
+  { Moved downwards: the caret line has to become the LAST FULLY VISIBLE line,
+    so the offset is CaretPos.Y - VisibleLines + 1. The old "- VisibleLines"
+    left the caret on the partially visible line under the fold, which is why
+    walking to the end with the arrow keys did not show the last line the same
+    way dragging the thumb to the bottom did. }
+  lVisibleLines := FEditState.FullyVisibleLinesCount;
+  if lVisibleLines < 1 then lVisibleLines := 1;
+  FEditState.VisibleTextStart.Y := Max(FEditState.CaretPos.Y-lVisibleLines+1, FEditState.VisibleTextStart.Y);
+  lMaxStartY := FEditState.Lines.Count - lVisibleLines;
+  if lMaxStartY < 0 then lMaxStartY := 0;
+  if FEditState.VisibleTextStart.Y > lMaxStartY then
+    FEditState.VisibleTextStart.Y := lMaxStartY;
+  if FEditState.VisibleTextStart.Y < 0 then
+    FEditState.VisibleTextStart.Y := 0;
 
   // Impose limits in the caret too
   FEditState.CaretPos.X := Min(FEditState.CaretPos.X, UTF8Length(lLineText));
@@ -1904,7 +2134,10 @@ begin
   if lLines = 0 then
     lLines := IfThen(WheelDelta > 0, 1, -1);
 
-  lMaxStart := FEditState.Lines.Count - 1 - FEditState.FullyVisibleLinesCount;
+  { Last legal first visible line: the ones that still fill the viewport.
+    "Count - 1 - visible" allowed one extra line, leaving a blank line at the
+    bottom that the scrollbar drag did not produce. }
+  lMaxStart := FEditState.Lines.Count - FEditState.FullyVisibleLinesCount;
   if lMaxStart < 0 then lMaxStart := 0;
   FEditState.VisibleTextStart.Y := FEditState.VisibleTextStart.Y - lLines;
   if FEditState.VisibleTextStart.Y < 0 then FEditState.VisibleTextStart.Y := 0;
@@ -1916,21 +2149,52 @@ begin
   if FEditState.CaretPos.Y < FEditState.VisibleTextStart.Y then
     FEditState.CaretPos.Y := FEditState.VisibleTextStart.Y;
   if FEditState.CaretPos.Y > FEditState.VisibleTextStart.Y
-     + FEditState.FullyVisibleLinesCount then
+     + FEditState.FullyVisibleLinesCount - 1 then
     FEditState.CaretPos.Y := FEditState.VisibleTextStart.Y
-     + FEditState.FullyVisibleLinesCount;
+     + FEditState.FullyVisibleLinesCount - 1;
 
   Invalidate;
   Result := True;
 end;
 
-{ Vertical scrollbar geometry. Must stay in sync with the drawing code in
-  TCDDrawerCommon.DrawEdit (customdrawn_common.pas): 12px wide bar, 2px
-  inset, thumb at least 16px tall. }
-const
-  CD_SCROLLBAR_WIDTH     = 12;
-  CD_SCROLLBAR_TRACK_TOP = 2;
-  CD_SCROLLBAR_MIN_THUMB = 16;
+function TCDEdit.DoMouseWheelHorz(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+{ Horizontal wheel (real horizontal axis) and Shift+wheel, which the
+  widgetset maps onto this message. Only meaningful once the text is wider
+  than the viewport -- without the bar there is nothing to move and the
+  message is left unhandled so it can bubble to a scrolling ancestor. }
+var
+  lChars, lMaxStart: Integer;
+begin
+  Result := False;
+  if not GetMultiLine then Exit;
+  if not FEditState.HorzBarVisible then Exit;
+  if WheelDelta = 0 then Exit;
+
+  lChars := Abs(WheelDelta) div 40;
+  if lChars = 0 then lChars := 1;
+  { LCL convention: positive delta = wheel away from the user = move back. }
+  if WheelDelta > 0 then lChars := -lChars;
+
+  lMaxStart := FEditState.MaxVisibleTextStartX;
+  if lMaxStart < 1 then lMaxStart := 1;
+  FEditState.VisibleTextStart.X := FEditState.VisibleTextStart.X + lChars;
+  if FEditState.VisibleTextStart.X < 1 then
+    FEditState.VisibleTextStart.X := 1;
+  if FEditState.VisibleTextStart.X > lMaxStart then
+    FEditState.VisibleTextStart.X := lMaxStart;
+
+  { Same rule as the bar drag: the caret has to stay inside the new window,
+    otherwise the next keystroke snaps the view back. }
+  if FEditState.CaretPos.X < FEditState.VisibleTextStart.X - 1 then
+    FEditState.CaretPos.X := FEditState.VisibleTextStart.X - 1;
+
+  Invalidate;
+  Result := True;
+end;
+
+{ Vertical scrollbar geometry; the constants live near the top of the
+  implementation section because the edit methods there need them too. }
 
 function TCDEdit.ScrollBarMetrics(out ATrackTop, ATrackH, AThumbTop,
   AThumbH: Integer): Boolean;
@@ -1951,6 +2215,10 @@ begin
   lVisible := FEditState.FullyVisibleLinesCount;
   if lVisible <= 0 then Exit;
   ATrackH := ClientHeight - 2 * CD_SCROLLBAR_TRACK_TOP;
+  { The vertical bar stops above the horizontal one; its track must shrink by
+    exactly that strip or the bottom arrow ends up under the horizontal bar. }
+  if FEditState.HorzBarVisible then
+    Dec(ATrackH, CD_SCROLLBAR_WIDTH);
   if ATrackH < 8 then Exit;
   AThumbH := (ATrackH * lVisible) div lLines;
   if AThumbH < CD_SCROLLBAR_MIN_THUMB then AThumbH := CD_SCROLLBAR_MIN_THUMB;
@@ -1982,8 +2250,70 @@ begin
     press scrolls the view straight back. }
   if FEditState.CaretPos.Y < lNewStart then
     FEditState.CaretPos.Y := lNewStart;
-  if FEditState.CaretPos.Y > lNewStart + lVisible then
-    FEditState.CaretPos.Y := lNewStart + lVisible;
+  if FEditState.CaretPos.Y > lNewStart + lVisible - 1 then
+    FEditState.CaretPos.Y := lNewStart + lVisible - 1;
+  DoManageVisibleTextStart;
+  Invalidate;
+end;
+
+{ Horizontal bar geometry. Mirrors the vertical one: 17 px arrow buttons at
+  each end, thumb proportional to VisibleCharsCount / LongestCharsCount, and
+  the track stops left of the vertical bar's strip. }
+
+function TCDEdit.HorzScrollBarMetrics(out ATrackLeft, ATrackW, AThumbLeft,
+  AThumbW: Integer): Boolean;
+var
+  lTotal, lVisible, lMaxStartX: Integer;
+begin
+  Result := False;
+  ATrackLeft := CD_SCROLLBAR_TRACK_TOP;
+  ATrackW := 0;
+  AThumbLeft := ATrackLeft;
+  AThumbW := 0;
+  if FEditState = nil then Exit;
+  if not FEditState.HorzBarVisible then Exit;
+  lTotal := FEditState.LongestCharsCount;
+  lVisible := FEditState.VisibleCharsCount;
+  if (lTotal < 1) or (lVisible < 1) then Exit;
+  ATrackW := ClientWidth - 2 * CD_SCROLLBAR_TRACK_TOP;
+  if FEditState.VertBarVisible then
+    Dec(ATrackW, CD_SCROLLBAR_WIDTH);
+  if ATrackW < 8 then Exit;
+  AThumbW := (ATrackW * lVisible) div lTotal;
+  if AThumbW < CD_SCROLLBAR_MIN_THUMB then AThumbW := CD_SCROLLBAR_MIN_THUMB;
+  if AThumbW > ATrackW then AThumbW := ATrackW;
+  lMaxStartX := FEditState.MaxVisibleTextStartX;
+  if lMaxStartX < 2 then lMaxStartX := 2;
+  AThumbLeft := ATrackLeft + (ATrackW - AThumbW) *
+                (FEditState.VisibleTextStart.X - 1) div (lMaxStartX - 1);
+  Result := True;
+end;
+
+procedure TCDEdit.HorzScrollBarMoveThumb(AThumbLeft, ATrackLeft, ATrackW,
+  AThumbW: Integer);
+var
+  lRange, lMaxStartX, lNewStart, lLineLen: Integer;
+begin
+  if FEditState = nil then Exit;
+  lMaxStartX := FEditState.MaxVisibleTextStartX;
+  if lMaxStartX < 2 then Exit;
+  lRange := ATrackW - AThumbW;
+  if lRange < 1 then Exit;
+  lNewStart := 1 + (AThumbLeft - ATrackLeft) * (lMaxStartX - 1) div lRange;
+  if lNewStart < 1 then lNewStart := 1;
+  if lNewStart > lMaxStartX then lNewStart := lMaxStartX;
+  if lNewStart = FEditState.VisibleTextStart.X then Exit;
+  FEditState.VisibleTextStart.X := lNewStart;
+  { Keep the caret inside the new window so typing does not happen off
+    screen -- but never push it past the end of its own (possibly shorter)
+    line. }
+  if FEditState.CaretPos.X < lNewStart - 1 then
+    FEditState.CaretPos.X := lNewStart - 1;
+  if FEditState.CaretPos.X > lNewStart - 1 + FEditState.VisibleCharsCount then
+    FEditState.CaretPos.X := lNewStart - 1 + FEditState.VisibleCharsCount;
+  lLineLen := UTF8Length(GetCurrentLine());
+  if FEditState.CaretPos.X > lLineLen then
+    FEditState.CaretPos.X := lLineLen;
   Invalidate;
 end;
 
@@ -2007,11 +2337,15 @@ begin
   // Find the best Y position
   lPos := Y - FDrawer.GetMeasures(TCDEDIT_TOP_TEXT_SPACING);
   Result.Y := lPos div FEditState.LineHeight;
-  Result.Y := Min(Result.Y, FEditState.FullyVisibleLinesCount);
+  { Y is measured inside the viewport, so the scrolled origin must be added
+    back -- without this a click in a scrolled memo put the caret on the line
+    with that index from the top of the *document*, not from the top of the
+    visible area (off by VisibleTextStart.Y lines). }
+  Result.Y := Result.Y + FEditState.VisibleTextStart.Y;
   Result.Y := Min(Result.Y, FEditState.Lines.Count-1);
   if Result.Y < 0 then
   begin
-    Result.X := 1;
+    Result.X := 0;
     Result.Y := 0;
     Exit;
   end;
@@ -2075,9 +2409,37 @@ procedure TCDEdit.KeyDown(var Key: word; Shift: TShiftState);
 var
   lLeftText, lRightText, lOldText: String;
   lOldTextLength: PtrInt;
+  lPrevLineLen: PtrInt;
   lKeyWasProcessed: Boolean = True;
 begin
   inherited KeyDown(Key, Shift);
+
+  { Clipboard / select-all shortcuts. The LCL does not synthesise these for
+    custom drawn edits (lcReceivesLMClearCutCopyPasteReliably is NO), so
+    drawing the text ourselves means handling them ourselves. Ctrl+V in a
+    Memo previously did nothing at all; the only paths left were the LCL's
+    PasteFromClipboard, which spliced by whole-text offset -- see
+    GetSelStartX for why that landed on the wrong line. }
+  if Shift = [ssCtrl] then
+  begin
+    case Key of
+    VK_A:
+    begin
+      FEditState.SelStart.X := 0;
+      FEditState.SelStart.Y := FEditState.CaretPos.Y;
+      FEditState.SelLength := UTF8Length(GetCurrentLine());
+      FEditState.CaretPos.X := FEditState.SelLength;
+      FEditState.EventArrived := True;
+      FEditState.CaretIsVisible := True;
+      Invalidate;
+      Key := 0;
+      Exit;
+    end;
+    VK_C: begin DoCopyToClipboard; Key := 0; Exit; end;
+    VK_X: begin DoCutToClipboard; Key := 0; Exit; end;
+    VK_V: begin DoPasteFromClipboard; Key := 0; Exit; end;
+    end;
+  end;
 
   lOldText := GetCurrentLine();
   lOldTextLength := UTF8Length(lOldText);
@@ -2099,6 +2461,23 @@ begin
       Dec(FEditState.CaretPos.X);
       DoManageVisibleTextStart();
       Invalidate;
+    end
+    // Backspace at the start of a non-first line: join this line with the
+    // previous one (delete the line break). Without it the caret simply
+    // sits at X=0 and the branch above does nothing, so Backspace appears
+    // dead at the start of every Memo line.
+    else if MultiLine and (FEditState.CaretPos.Y > 0) then
+    begin
+      lLeftText := FLines.Strings[FEditState.CaretPos.Y - 1];
+      lPrevLineLen := UTF8Length(lLeftText);
+      FLines.Strings[FEditState.CaretPos.Y - 1] := lLeftText + lOldText;
+      FLines.Delete(FEditState.CaretPos.Y);
+      Dec(FEditState.CaretPos.Y);
+      FEditState.CaretPos.X := lPrevLineLen;
+      DoChange;
+      DoManageVisibleTextStart();
+      FEditState.EventArrived := True;
+      Invalidate;
     end;
   end;
   // DEL
@@ -2113,6 +2492,19 @@ begin
       lLeftText := UTF8Copy(lOldText, 1, FEditState.CaretPos.X);
       lRightText := UTF8Copy(lOldText, FEditState.CaretPos.X+2, lOldTextLength);
       SetCurrentLine(lLeftText + lRightText);
+      Invalidate;
+    end
+    // Del at the end of a line that has a successor: pull the next line up
+    // into this one (delete the line break). Symmetric with the Backspace-at-
+    // line-start branch above; without it Del looked dead at every line end.
+    else if MultiLine and (FEditState.CaretPos.Y < FLines.Count - 1) then
+    begin
+      FLines.Strings[FEditState.CaretPos.Y] :=
+        lOldText + FLines.Strings[FEditState.CaretPos.Y + 1];
+      FLines.Delete(FEditState.CaretPos.Y + 1);
+      FEditState.EventArrived := True;
+      DoChange;
+      DoManageVisibleTextStart;
       Invalidate;
     end;
   end;
@@ -2346,7 +2738,12 @@ begin
   lLeftText := UTF8Copy(lOldText, 1, FEditState.CaretPos.X);
   lRightText := UTF8Copy(lOldText, FEditState.CaretPos.X+1, UTF8Length(lOldText));
   SetCurrentLine(lLeftText + UTF8Key + lRightText);
-  Inc(FEditState.CaretPos.X);
+  { UTF8Key can hold more than one character: the built-in IME hands a whole
+    word (e.g. 你好) to this entry point, and normal per-key input is a single
+    character. Advancing by one left the caret inside a committed word, so
+    the next keystroke split it. CaretPos.X is a UTF-8 character index (see
+    the UTF8Copy calls above), hence UTF8Length rather than Length(UTF8Key). }
+  Inc(FEditState.CaretPos.X, UTF8Length(UTF8Key));
   DoManageVisibleTextStart();
   FEditState.EventArrived := True;
   FEditState.CaretIsVisible := True;
@@ -2357,12 +2754,32 @@ procedure TCDEdit.MouseDown(Button: TMouseButton; Shift: TShiftState; X,
   Y: integer);
 var
   lTrackTop, lTrackH, lThumbTop, lThumbH: Integer;
+  lTrackLeft, lTrackW, lThumbLeft, lThumbW: Integer;
 begin
   inherited MouseDown(Button, Shift, X, Y);
+
+  { Horizontal bar first: it occupies the bottom strip, and when both bars
+    exist the corner belongs to neither (the horizontal track stops left of
+    the vertical strip, so a click there is simply ignored). }
+  if (Button = mbLeft) and (Y >= ClientHeight - CD_SCROLLBAR_WIDTH)
+     and HorzScrollBarMetrics(lTrackLeft, lTrackW, lThumbLeft, lThumbW) then
+  begin
+    FHorzScrollDragging := True;
+    if (X >= lThumbLeft) and (X < lThumbLeft + lThumbW) then
+      FHorzScrollGrabOffset := X - lThumbLeft
+    else
+    begin
+      FHorzScrollGrabOffset := lThumbW div 2;
+      HorzScrollBarMoveThumb(X - FHorzScrollGrabOffset, lTrackLeft, lTrackW, lThumbW);
+    end;
+    Exit;
+  end;
 
   { Press on the self-drawn scrollbar: grab / jump the thumb instead of
     moving the caret into the (hidden) text at that position. }
   if (Button = mbLeft) and (X >= ClientWidth - CD_SCROLLBAR_WIDTH)
+     and ((not FEditState.HorzBarVisible)
+          or (Y < ClientHeight - CD_SCROLLBAR_WIDTH))
      and ScrollBarMetrics(lTrackTop, lTrackH, lThumbTop, lThumbH) then
   begin
     FScrollDragging := True;
@@ -2392,8 +2809,16 @@ end;
 procedure TCDEdit.MouseMove(Shift: TShiftState; X, Y: integer);
 var
   lTrackTop, lTrackH, lThumbTop, lThumbH: Integer;
+  lTrackLeft, lTrackW, lThumbLeft, lThumbW: Integer;
 begin
   inherited MouseMove(Shift, X, Y);
+
+  if FHorzScrollDragging then
+  begin
+    if HorzScrollBarMetrics(lTrackLeft, lTrackW, lThumbLeft, lThumbW) then
+      HorzScrollBarMoveThumb(X - FHorzScrollGrabOffset, lTrackLeft, lTrackW, lThumbW);
+    Exit;
+  end;
 
   if FScrollDragging then
   begin
@@ -2417,6 +2842,11 @@ procedure TCDEdit.MouseUp(Button: TMouseButton; Shift: TShiftState; X,
   Y: integer);
 begin
   inherited MouseUp(Button, Shift, X, Y);
+  if FHorzScrollDragging then
+  begin
+    FHorzScrollDragging := False;
+    Exit;
+  end;
   if FScrollDragging then
   begin
     FScrollDragging := False;
@@ -2463,6 +2893,10 @@ begin
   FEditState.VisibleTextStart := Point(1, 0);
   FEditState.Lines := FLines;
   FEditState.PasswordChar := #0;
+  { The horizontal bar is "auto" until the LCL says otherwise: it only
+    appears when a line is actually wider than the text area. SetScrollBars
+    narrows this down when TCustomMemo.ScrollBars is ssVertical/ssNone. }
+  FEditState.WantHorzBar := True;
 
   // Caret code
   FCaretTimer := TTimer.Create(Self);
@@ -2539,22 +2973,44 @@ begin
   lLineHeight := Canvas.TextHeight('Wg');
   if lLineHeight <= 0 then lLineHeight := 16;
   Result := Rect(lCaretX,
-                 FEditState.CaretPos.Y * lLineHeight,
+                 (FEditState.CaretPos.Y - FEditState.VisibleTextStart.Y) * lLineHeight,
                  lCaretX + 1,
-                 (FEditState.CaretPos.Y + 1) * lLineHeight);
+                 (FEditState.CaretPos.Y - FEditState.VisibleTextStart.Y + 1) * lLineHeight);
 end;
 
 function TCDEdit.GetSelStartX: Integer;
+var
+  lY, lX, i: Integer;
 begin
   { LCL's TCustomEdit.SelStart contract is the leftmost edge of the
     selection, or the caret position when there is no selection.
     Internally FEditState.SelStart.X is only the selection anchor; it
     can be stale after normal caret motion. }
   if FEditState.SelLength = 0 then
-    Exit(FEditState.CaretPos.X);
-  Result := FEditState.SelStart.X;
-  if FEditState.SelLength < 0 then
-    Result := Result + FEditState.SelLength;
+  begin
+    lY := FEditState.CaretPos.Y;
+    lX := FEditState.CaretPos.X;
+  end
+  else
+  begin
+    lY := FEditState.SelStart.Y;
+    lX := FEditState.SelStart.X;
+    if FEditState.SelLength < 0 then
+      lX := lX + FEditState.SelLength;
+  end;
+  if not MultiLine then
+    Exit(lX);
+
+  { A memo's SelStart is an offset into the WHOLE text, not into the current
+    line. Reporting the column made every LCL-side helper that works on Text
+    (GetSelText, TWSCustomEdit.SetSelText, ClearSelection, ...) splice at the
+    wrong place -- e.g. pasting on line 3 inserted into line 1. Count one
+    character per line break, which is what TStrings.Text produces. }
+  Result := lX;
+  if lY > FLines.Count - 1 then lY := FLines.Count - 1;
+  for i := 0 to lY - 1 do
+    Inc(Result, UTF8Length(FLines.Strings[i]) + 1);
+  if Result < 0 then Result := 0;
 end;
 
 function TCDEdit.GetSelLength: Integer;
@@ -2564,11 +3020,181 @@ begin
 end;
 
 procedure TCDEdit.SetSelStartX(ANewX: Integer);
+var
+  i, lLen: Integer;
 begin
+  if MultiLine then
+  begin
+    { Inverse of GetSelStartX: walk the lines until the offset fits. }
+    if ANewX < 0 then ANewX := 0;
+    i := 0;
+    while (i < FLines.Count - 1) do
+    begin
+      lLen := UTF8Length(FLines.Strings[i]);
+      if ANewX <= lLen then Break;
+      Dec(ANewX, lLen + 1);
+      Inc(i);
+    end;
+    if (FLines.Count > 0) and (ANewX > UTF8Length(FLines.Strings[i])) then
+      ANewX := UTF8Length(FLines.Strings[i]);
+    FEditState.SelStart.Y := i;
+    FEditState.SelStart.X := ANewX;
+    if FEditState.SelLength = 0 then
+    begin
+      FEditState.CaretPos.X := ANewX;
+      FEditState.CaretPos.Y := i;
+      DoManageVisibleTextStart;
+    end;
+    Invalidate;
+    Exit;
+  end;
   if FEditState.SelStart.X = ANewX then Exit;
   FEditState.SelStart.X := ANewX;
   if FEditState.SelLength = 0 then
     FEditState.CaretPos.X := ANewX;
+  Invalidate;
+end;
+
+function TCDEdit.GetSelText: string;
+var
+  lLine: String;
+  lLeft, lLen, lY: Integer;
+begin
+  Result := '';
+  if not IsSomethingSelected then Exit;
+  lY := FEditState.SelStart.Y;
+  if (lY < 0) or (lY >= FLines.Count) then Exit;
+  lLine := FLines.Strings[lY];
+  lLeft := FEditState.SelStart.X;
+  if FEditState.SelLength < 0 then
+    Inc(lLeft, FEditState.SelLength);
+  if lLeft < 0 then lLeft := 0;
+  lLen := Abs(FEditState.SelLength);
+  Result := UTF8Copy(lLine, lLeft + 1, lLen);
+end;
+
+procedure TCDEdit.DoSetSelText(const AText: string);
+var
+  lParts: TStringList;
+  lLine, lHead, lTail: String;
+  i, lY, lLast: Integer;
+begin
+  if AText = '' then
+  begin
+    DoDeleteSelection;
+    DoManageVisibleTextStart;
+    FEditState.EventArrived := True;
+    Invalidate;
+    Exit;
+  end;
+
+  if FLines.Count = 0 then
+  begin
+    FLines.Add('');
+    FEditState.CaretPos := Point(0, 0);
+    FEditState.VisibleTextStart := Point(1, 0);
+  end;
+
+  // Remove whatever is selected first so the caret marks the insert point.
+  if IsSomethingSelected then
+  begin
+    DoDeleteSelection;
+    DoManageVisibleTextStart;
+  end;
+
+  lY := FEditState.CaretPos.Y;
+  if lY > FLines.Count - 1 then lY := FLines.Count - 1;
+  if lY < 0 then lY := 0;
+  lLine := FLines.Strings[lY];
+  lHead := UTF8Copy(lLine, 1, FEditState.CaretPos.X);
+  lTail := UTF8Copy(lLine, FEditState.CaretPos.X + 1, MaxInt);
+
+  // Single line destination: strip the breaks instead of introducing them.
+  if not MultiLine then
+  begin
+    lHead := lHead + StringReplace(
+      StringReplace(AText, #13, '', [rfReplaceAll]), #10, '', [rfReplaceAll]);
+    FLines.Strings[lY] := lHead + lTail;
+    FEditState.CaretPos := Point(UTF8Length(lHead), lY);
+    FEditState.EventArrived := True;
+    DoManageVisibleTextStart;
+    DoChange;
+    Invalidate;
+    Exit;
+  end;
+
+  lParts := TStringList.Create;
+  try
+    lParts.Text := AText;   // handles #13#10, #10 and #13
+    if lParts.Count = 0 then lParts.Add('');
+
+    if lParts.Count = 1 then
+    begin
+      { No line break in the pasted text: stay on this line. The general
+        branch below would split it into two lines (head+text and text+tail). }
+      FLines.Strings[lY] := lHead + lParts.Strings[0] + lTail;
+      FEditState.CaretPos := Point(UTF8Length(lHead + lParts.Strings[0]), lY);
+    end
+    else
+    begin
+      FLines.Strings[lY] := lHead + lParts.Strings[0];
+      for i := 1 to lParts.Count - 2 do
+        FLines.Insert(lY + i, lParts.Strings[i]);
+      lLast := lY + lParts.Count - 1;
+      FLines.Insert(lLast, lParts.Strings[lParts.Count - 1] + lTail);
+      FEditState.CaretPos := Point(UTF8Length(lParts.Strings[lParts.Count - 1]), lLast);
+    end;
+  finally
+    lParts.Free;
+  end;
+  FEditState.SelLength := 0;
+  FEditState.SelStart := FEditState.CaretPos;
+  FEditState.EventArrived := True;
+  FEditState.CaretIsVisible := True;
+  DoManageVisibleTextStart;
+  DoChange;
+  Invalidate;
+end;
+
+procedure TCDEdit.DoCopyToClipboard;
+var
+  S: String;
+begin
+  S := GetSelText;
+  if S <> '' then
+    Clipboard.AsText := S;
+end;
+
+procedure TCDEdit.DoCutToClipboard;
+begin
+  if FReadOnly then Exit;
+  if not IsSomethingSelected then Exit;
+  DoCopyToClipboard;
+  DoDeleteSelection;
+  FEditState.EventArrived := True;
+  DoManageVisibleTextStart;
+  DoChange;
+  Invalidate;
+end;
+
+procedure TCDEdit.DoPasteFromClipboard;
+var
+  S: String;
+begin
+  if FReadOnly then Exit;
+  S := Clipboard.AsText;
+  if S = '' then Exit;
+  DoSetSelText(S);
+end;
+
+procedure TCDEdit.SetScrollBars(AValue: TScrollStyle);
+begin
+  if FScrollBars = AValue then Exit;
+  FScrollBars := AValue;
+  FEditState.WantHorzBar :=
+    (AValue in [ssBoth, ssHorizontal, ssAutoBoth, ssAutoHorizontal])
+    or (AValue = ssNone);   // ssNone on a memo means "auto" here: the bar only
+                            // appears when the text is actually wider
   Invalidate;
 end;
 
@@ -3231,10 +3857,27 @@ procedure TCDScrollBar.MouseDown(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 var
   Coord, ButtonW, Trough, Range, PosRange, ThumbSize, ThumbStart, OldPos: Integer;
-begin
-  { Defer arrow-button clicks to the inherited handler. }
-  if GetButtonFromMousePos(X, Y) <> [] then
+  Btn: TCDControlState;
+
+  procedure ArrowScroll(ADelta: Integer);
   begin
+    if ADelta = 0 then Exit;
+    OldPos := FPosition;
+    Position := FPosition + ADelta;
+    if (FPosition <> OldPos) and Assigned(FOnChangeByUser) then
+      FOnChangeByUser(Self);
+  end;
+
+begin
+  { Arrow buttons scroll by SmallChange, like Win32. The inherited chain
+    only toggles the pressed state -- it never scrolls -- so the arrows
+    must be handled here. For a vertical bar csfLeftArrow is the top
+    (decrement) and csfRightArrow the bottom (increment) button. }
+  Btn := GetButtonFromMousePos(X, Y);
+  if Btn <> [] then
+  begin
+    if csfLeftArrow in Btn then ArrowScroll(-FSmallChange)
+    else if csfRightArrow in Btn then ArrowScroll(FSmallChange);
     inherited MouseDown(Button, Shift, X, Y);
     Exit;
   end;
@@ -3715,8 +4358,28 @@ end;
 function TCDListBox.ComputeItemHeight: Integer;
 begin
   if FItemHeight > 0 then Exit(FItemHeight);
-  Canvas.Font.Assign(Font);
-  Result := Canvas.TextHeight('Wg') + 2;
+  { Measuring 'Wg' on the control canvas needs a device context, and
+    TControlCanvas.CreateHandle forces HandleNeeded.  InitializeWnd calls
+    ItemsChanged -> GetVisibleCount -> here *while* the window chain is
+    still being created (TCustomListBox.InitializeWnd is called from
+    TWinControl.CreateWnd), so asking for the DC re-enters CreateWnd,
+    whose parent handle is not assigned yet -- it then dies with
+    'Control "" has no parent window'.  Until the handle exists the height
+    is derived from the font instead, which is what the text will use. }
+  if HandleAllocated then
+  begin
+    Canvas.Font.Assign(Font);
+    Result := Canvas.TextHeight('Wg') + 2;
+  end
+  else
+  begin
+    Result := Abs(Font.Height);
+    if Result <= 0 then
+      Result := (Abs(Font.Size) * 96) div 72;
+    if Result <= 0 then
+      Result := 14;
+    Result := Result + 2;
+  end;
   if Result < 14 then Result := 14;
 end;
 
@@ -4170,11 +4833,384 @@ begin
   else           SetItemState(AIndex, cbUnchecked);
 end;
 
+{ Shared text helper for the list view: single line, vertically
+  centred, clipped to the cell with an ellipsis when it does not fit. }
+{ TCustomListView keeps Columns / ItemHeight / SortColumn / SortDirection /
+  OnCompare in its protected section, so the painter re-exposes them
+  through a local descendant instead of duplicating the model. }
+type
+  TCDListViewAccess = class(TCustomListView)
+  public
+    property Columns;
+    property DefaultItemHeight;
+    property SortColumn;
+    property SortDirection;
+    property OnCompare;
+    property OnData;
+    property ShowColumnHeaders;
+    property SmallImages;
+    property LargeImages;
+    property StateImages;
+  end;
+
+function LVAcc(AView: TCustomListView): TCDListViewAccess; inline;
+begin
+  Result := TCDListViewAccess(AView);
+end;
+
+procedure DrawTextClipped(ACanvas: TCanvas; const ARect: TRect;
+  const AText: string; AAlign: TAlignment);
+var
+  TS: TTextStyle;
+begin
+  if (ARect.Right <= ARect.Left) or (AText = '') then Exit;
+  TS := ACanvas.TextStyle;
+  TS.Alignment := AAlign;
+  TS.Layout := tlCenter;
+  TS.SingleLine := True;
+  TS.Clipping := True;
+  TS.EndEllipsis := True;
+  TS.WordBreak := False;
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.TextRect(ARect, ARect.Left, ARect.Top, AText, TS);
+end;
+
+{ TCDCalendar }
+
+const
+  CDCalHeaderH = 26;
+  CDCalWeekH   = 20;
+
+constructor TCDCalendar.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Width := 220;
+  Height := 190;
+  FDate := Now;
+  FDisplay := [dsShowHeadings, dsShowDayNames];
+  FFirstDow := dowDefault;
+  FHotDay := -1;
+  FHasMin := False;
+  FHasMax := False;
+  TabStop := True;
+end;
+
+function TCDCalendar.FirstColDow: Integer;
+begin
+  { DayOfWeek: 1 = Sunday .. 7 = Saturday.  dowDefault follows the
+    locale; Chinese desktops start the week on Monday. }
+  case FFirstDow of
+    dowMonday: Result := 2;
+    dowTuesday: Result := 3;
+    dowWednesday: Result := 4;
+    dowThursday: Result := 5;
+    dowFriday: Result := 6;
+    dowSaturday: Result := 7;
+    dowSunday: Result := 1;
+  else
+    Result := 2;
+  end;
+end;
+
+function TCDCalendar.HeaderRect: TRect;
+begin
+  Result := Rect(1, 1, ClientWidth - 1, 1 + CDCalHeaderH);
+end;
+
+function TCDCalendar.WeekRowRect: TRect;
+begin
+  Result := Rect(1, 1 + CDCalHeaderH, ClientWidth - 1,
+    1 + CDCalHeaderH + CDCalWeekH);
+end;
+
+function TCDCalendar.CellRect(ACol, ARow: Integer): TRect;
+var
+  W, H, X, Y: Integer;
+begin
+  W := (ClientWidth - 2) div 7;
+  H := (ClientHeight - 2 - CDCalHeaderH - CDCalWeekH) div 6;
+  if H < 14 then H := 14;
+  X := 1 + ACol * W;
+  Y := 1 + CDCalHeaderH + CDCalWeekH + ARow * H;
+  Result := Rect(X, Y, X + W, Y + H);
+end;
+
+function TCDCalendar.CellAt(X, Y: Integer): Integer;
+var
+  Col, Row: Integer;
+  R: TRect;
+begin
+  Result := -1;
+  if Y < 1 + CDCalHeaderH + CDCalWeekH then Exit;
+  Col := (X - 1) div Max(1, (ClientWidth - 2) div 7);
+  Row := (Y - 1 - CDCalHeaderH - CDCalWeekH) div
+    Max(1, (ClientHeight - 2 - CDCalHeaderH - CDCalWeekH) div 6);
+  if (Col < 0) or (Col > 6) or (Row < 0) or (Row > 5) then Exit;
+  R := CellRect(Col, Row);
+  if not PtInRect(R, Point(X, Y)) then Exit;
+  Result := Row * 7 + Col;
+end;
+
+procedure TCDCalendar.SetDate(AValue: TDateTime);
+begin
+  if FHasMin and (AValue < FMinDate) then AValue := FMinDate;
+  if FHasMax and (AValue > FMaxDate) then AValue := FMaxDate;
+  if FDate = AValue then Exit;
+  FDate := AValue;
+  Invalidate;
+end;
+
+procedure TCDCalendar.NotifyLCL;
+begin
+  { LM_CHANGED makes TCustomCalendar re-read the date through
+    GetDateTime and fire OnChange / OnDayChanged / OnMonthChanged. }
+  if FLCL <> nil then
+    FLCL.Perform(LM_CHANGED, 0, 0);
+end;
+
+procedure TCDCalendar.ShiftMonth(ADelta: Integer);
+var
+  Y, M, D: Word;
+  MaxDay: Integer;
+begin
+  DecodeDate(FDate, Y, M, D);
+  Inc(M, ADelta);
+  while M > 12 do begin Inc(Y); Dec(M, 12); end;
+  while M < 1 do begin Dec(Y); Inc(M, 12); end;
+  MaxDay := DaysInAMonth(Y, M);
+  if D > MaxDay then D := MaxDay;
+  SetDate(EncodeDate(Y, M, D));
+  NotifyLCL;
+end;
+
+procedure TCDCalendar.ShiftDay(ADelta: Integer);
+begin
+  SetDate(FDate + ADelta);
+  NotifyLCL;
+end;
+
+procedure TCDCalendar.DrawTriangle(ACanvas: TCanvas; const R: TRect; ALeft: Boolean);
+var
+  CX, CY: Integer;
+begin
+  CX := (R.Left + R.Right) div 2;
+  CY := (R.Top + R.Bottom) div 2;
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := clBtnText;
+  ACanvas.Pen.Color := clBtnText;
+  if ALeft then
+    ACanvas.Polygon([Point(CX + 3, CY - 5), Point(CX + 3, CY + 5), Point(CX - 4, CY)])
+  else
+    ACanvas.Polygon([Point(CX - 3, CY - 5), Point(CX - 3, CY + 5), Point(CX + 4, CY)]);
+end;
+
+procedure TCDCalendar.Paint;
+const
+  ShortDays: array[0..6] of string = ('日', '一', '二', '三', '四', '五', '六');
+var
+  C: TCanvas;
+  R, CR, AR: TRect;
+  Y, M, D: Word;
+  TY, TM, TD: Word;
+  FirstDate, DayDate: TDateTime;
+  i, StartCol, Col, Row, MaxDay, DayNum, ColDow: Integer;
+  S: string;
+  IsSel, IsToday, OtherMonth: Boolean;
+  CalText, CalDisabled, CalBg, CalHeader, CalHeadText, CalSelBg, CalSelText: TColor;
+begin
+  { Resolve system colours through the live palette: assigning clWindowText
+    or clBtnFace directly freezes an FPColor at creation time. }
+  CalText := ColorToRGB(clWindowText);
+  CalDisabled := ColorToRGB(clGrayText);
+  CalBg := ColorToRGB(clWindow);
+  CalHeader := ColorToRGB(clBtnFace);
+  CalHeadText := ColorToRGB(clBtnText);
+  CalSelBg := ColorToRGB(clHighlight);
+  CalSelText := ColorToRGB(clHighlightText);
+  C := Canvas;
+  C.Font.Assign(Font);
+  C.Brush.Style := bsSolid;
+  C.Brush.Color := CalBg;
+  C.FillRect(ClientRect);
+
+  { frame }
+  C.Pen.Color := FlatBorderColor;
+  C.Brush.Style := bsClear;
+  C.Rectangle(0, 0, ClientWidth, ClientHeight);
+  C.Brush.Style := bsSolid;
+
+  DecodeDate(FDate, Y, M, D);
+
+  { title strip }
+  R := HeaderRect;
+  C.Brush.Color := CalHeader;
+  C.FillRect(R);
+  AR := Rect(R.Left + 2, R.Top + 2, R.Left + 20, R.Bottom - 2);
+  DrawTriangle(C, AR, True);
+  AR := Rect(R.Right - 20, R.Top + 2, R.Right - 2, R.Bottom - 2);
+  DrawTriangle(C, AR, False);
+  S := Format('%d 年 %d 月', [Y, M]);
+  C.Font.Color := CalHeadText;
+  DrawTextClipped(C, Rect(R.Left + 22, R.Top, R.Right - 22, R.Bottom), S, taCenter);
+
+  { weekday headings }
+  R := WeekRowRect;
+  C.Brush.Color := CalHeader;
+  C.FillRect(R);
+  for i := 0 to 6 do
+  begin
+    ColDow := (FirstColDow - 1 + i) mod 7;   { 0 = Sunday }
+    CR := CellRect(i, 0);
+    CR.Top := R.Top;
+    CR.Bottom := R.Bottom;
+    C.Font.Color := IfThen((ColDow = 0) or (ColDow = 6), $000000C0, CalText);
+    DrawTextClipped(C, CR, ShortDays[ColDow], taCenter);
+  end;
+
+  { day cells }
+  FirstDate := EncodeDate(Y, M, 1);
+  StartCol := (DayOfWeek(FirstDate) - FirstColDow + 7) mod 7;
+  MaxDay := DaysInAMonth(Y, M);
+  DecodeDate(Date, TY, TM, TD);
+
+  for i := 0 to 41 do
+  begin
+    Col := i mod 7;
+    Row := i div 7;
+    DayNum := i - StartCol + 1;
+    DayDate := FirstDate + (DayNum - 1);
+    OtherMonth := (DayNum < 1) or (DayNum > MaxDay);
+    CR := CellRect(Col, Row);
+    IsSel := SameDate(DayDate, FDate);
+    IsToday := SameDate(DayDate, Date);
+
+    if IsSel then
+    begin
+      C.Brush.Color := CalSelBg;
+      C.FillRect(CR);
+      C.Font.Color := CalSelText;
+    end
+    else
+    begin
+      C.Brush.Color := CalBg;
+      C.FillRect(CR);
+      if OtherMonth then
+        C.Font.Color := $00A0A0A0
+      else if (Col = 5) or (Col = 6) then
+        C.Font.Color := $000000C0
+      else
+        C.Font.Color := CalText;
+    end;
+
+    if IsToday and not IsSel then
+    begin
+      C.Pen.Color := $000000C0;
+      C.Brush.Style := bsClear;
+      C.Rectangle(CR.Left + 1, CR.Top + 1, CR.Right - 1, CR.Bottom - 1);
+      C.Brush.Style := bsSolid;
+    end;
+
+    { Adjacent-month cells must show their own day number, not the
+      running index (31, 1, 2 ... instead of 32, 33 ...). }
+    S := IntToStr(DayOf(DayDate));
+    DrawTextClipped(C, CR, S, taCenter);
+  end;
+end;
+
+procedure TCDCalendar.MouseDown(Button: TMouseButton; Shift: TShiftState;
+  X, Y: integer);
+var
+  R: TRect;
+  Cell, CellStartCol: Integer;
+begin
+  CellStartCol := (DayOfWeek(EncodeDate(YearOf(FDate), MonthOf(FDate), 1))
+    - FirstColDow + 7) mod 7;
+  inherited MouseDown(Button, Shift, X, Y);
+  if Button <> mbLeft then Exit;
+  R := HeaderRect;
+  if PtInRect(R, Point(X, Y)) then
+  begin
+    if X < R.Left + 22 then ShiftMonth(-1)
+    else if X > R.Right - 22 then ShiftMonth(1);
+    Exit;
+  end;
+  Cell := CellAt(X, Y);
+  if Cell >= 0 then
+  begin
+    SetDate(EncodeDate(YearOf(FDate), MonthOf(FDate), 1) + (Cell - CellStartCol));
+    NotifyLCL;
+  end;
+end;
+
+procedure TCDCalendar.MouseMove(Shift: TShiftState; X, Y: integer);
+var
+  Cell: Integer;
+begin
+  inherited MouseMove(Shift, X, Y);
+  Cell := CellAt(X, Y);
+  if Cell = FHotDay then Exit;
+  FHotDay := Cell;
+  Invalidate;
+end;
+
+procedure TCDCalendar.KeyDown(var Key: word; Shift: TShiftState);
+begin
+  inherited KeyDown(Key, Shift);
+  case Key of
+    VK_LEFT:  ShiftDay(-1);
+    VK_RIGHT: ShiftDay(1);
+    VK_UP:    ShiftDay(-7);
+    VK_DOWN:  ShiftDay(7);
+    VK_PRIOR: ShiftMonth(-1);
+    VK_NEXT:  ShiftMonth(1);
+    VK_HOME:  begin SetDate(EncodeDate(YearOf(FDate), MonthOf(FDate), 1)); NotifyLCL; end;
+  else
+    Exit;
+  end;
+  Key := 0;
+end;
+
+function TCDCalendar.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+begin
+  Result := True;
+  if WheelDelta > 0 then ShiftMonth(-1) else ShiftMonth(1);
+end;
+
+{ TCDListView implementation follows }
+
 { TCDListView }
 
-function TCDListView.GetProperty(AIndex: Integer): Boolean;
+constructor TCDListView.Create(AOwner: TComponent);
 begin
-  Result := False;
+  inherited Create(AOwner);
+  Width := 250;
+  Height := 150;
+  FColumns := TListColumns.Create(nil);
+  FListItems := TCDListItems.Create();
+  TabStop := True;
+  FShowColumnHeader := True;
+  FTop := 0;
+  FLeft := 0;
+  FHot := -1;
+  FHeaderDown := -1;
+  FVirtualCount := 0;
+
+  ScrollBars := ssBoth;
+  { The inherited scrollbars are private to this unit, so the host can
+    wire them up directly.  Arrow clicks move one row / ten pixels,
+    trough clicks move one page. }
+  FRightScrollBar.OnChange := @VScrollChange;
+  FBottomScrollBar.OnChange := @HScrollChange;
+  FRightScrollBar.SetIncrements(1, 1);
+  FBottomScrollBar.SetIncrements(16, 64);
+end;
+
+destructor TCDListView.Destroy;
+begin
+  FColumns.Free;
+  FListItems.Free;
+  inherited Destroy;
 end;
 
 procedure TCDListView.SetColumns(AValue: TListColumns);
@@ -4184,23 +5220,28 @@ begin
   if not (csLoading in ComponentState) then Invalidate;
 end;
 
-procedure TCDListView.SetProperty(AIndex: Integer; AValue: Boolean);
-begin
-
-end;
-
 procedure TCDListView.SetShowColumnHeader(AValue: Boolean);
 begin
   if FShowColumnHeader=AValue then Exit;
   FShowColumnHeader:=AValue;
-  if not (csLoading in ComponentState) then Invalidate;
+  if not (csLoading in ComponentState) then
+  begin
+    SyncScrollBars;
+    Invalidate;
+  end;
 end;
 
 procedure TCDListView.SetViewStyle(AValue: TViewStyle);
 begin
   if FViewStyle=AValue then Exit;
   FViewStyle:=AValue;
-  if not (csLoading in ComponentState) then Invalidate;
+  if not (csLoading in ComponentState) then
+  begin
+    FTop := 0;
+    FLeft := 0;
+    SyncScrollBars;
+    Invalidate;
+  end;
 end;
 
 function TCDListView.GetControlId: TCDControlID;
@@ -4223,26 +5264,833 @@ begin
   FLVState.ShowColumnHeader := FShowColumnHeader;
 end;
 
-constructor TCDListView.Create(AOwner: TComponent);
+function TCDListView.ItemCount: Integer;
 begin
-  inherited Create(AOwner);
-  Width := 250;
-  Height := 150;
-  FColumns := TListColumns.Create(nil);
-  FListItems := TCDListItems.Create();
-  TabStop := True;
-  FShowColumnHeader := True;
-//  FProperties: TListViewProperties;
-//  FViewStyle: TViewStyle;
-
-  ScrollBars := ssBoth;
+  if FLCL = nil then Exit(0);
+  if FLCL.OwnerData then Exit(FVirtualCount);
+  Result := FLCL.Items.Count;
 end;
 
-destructor TCDListView.Destroy;
+function TCDListView.ColCount: Integer;
 begin
-  FColumns.Free;
-  FListItems.Free;
-  inherited Destroy;
+  Result := 0;
+  if FLCL = nil then Exit;
+  Result := LVAcc(FLCL).Columns.Count;
+  if Result = 0 then Result := 1;
+end;
+
+function TCDListView.RowHeight: Integer;
+var
+  H: Integer;
+begin
+  Result := 0;
+  if FLCL <> nil then Result := LVAcc(FLCL).DefaultItemHeight;
+  if Result <= 1 then
+  begin
+    if HandleAllocated then
+    begin
+      Canvas.Font.Assign(Font);
+      H := Canvas.TextHeight('Wg') + 6;
+    end
+    else
+    begin
+      H := Abs(Font.Height) + 6;
+      if H <= 6 then H := 20;
+    end;
+    Result := H;
+  end;
+  if Result < 16 then Result := 16;
+end;
+
+function TCDListView.HeaderHeight: Integer;
+begin
+  if (FViewStyle = vsReport) and FShowColumnHeader then
+    Result := RowHeight
+  else
+    Result := 0;
+end;
+
+function TCDListView.VisRows: Integer;
+var
+  R: TRect;
+begin
+  R := BodyRect;
+  Result := (R.Bottom - R.Top) div RowHeight;
+  if Result < 1 then Result := 1;
+end;
+
+function TCDListView.BodyRect: TRect;
+var
+  VW, HH: Integer;
+begin
+  VW := 0;
+  HH := 0;
+  if (FRightScrollBar <> nil) and FRightScrollBar.Visible then
+    VW := FRightScrollBar.Width;
+  if (FBottomScrollBar <> nil) and FBottomScrollBar.Visible then
+    HH := FBottomScrollBar.Height;
+  Result := Rect(2, 2 + HeaderHeight, ClientWidth - 2 - VW,
+    ClientHeight - 2 - HH);
+end;
+
+function TCDListView.ColWidth(AIndex: Integer): Integer;
+var
+  W, i, MaxW: Integer;
+begin
+  Result := 0;
+  if FLCL = nil then Exit;
+  if (FViewStyle <> vsReport) or (LVAcc(FLCL).Columns.Count = 0) then
+  begin
+    Result := Max(40, ClientWidth - 4 - 16);
+    Exit;
+  end;
+  if (AIndex < 0) or (AIndex >= LVAcc(FLCL).Columns.Count) then Exit;
+  if LVAcc(FLCL).Columns[AIndex].AutoSize then
+  begin
+    Canvas.Font.Assign(FLCL.Font);
+    MaxW := Canvas.TextWidth(LVAcc(FLCL).Columns[AIndex].Caption);
+    if not FLCL.OwnerData then
+      for i := 0 to FLCL.Items.Count - 1 do
+      begin
+        if AIndex = 0 then W := Canvas.TextWidth(FLCL.Items[i].Caption)
+        else if AIndex - 1 < FLCL.Items[i].SubItems.Count then
+          W := Canvas.TextWidth(FLCL.Items[i].SubItems[AIndex - 1])
+        else
+          W := 0;
+        if W > MaxW then MaxW := W;
+      end;
+    Result := MaxW + 16;
+    if (LVAcc(FLCL).Columns[AIndex].MinWidth > 0) and
+       (Result < LVAcc(FLCL).Columns[AIndex].MinWidth) then
+      Result := LVAcc(FLCL).Columns[AIndex].MinWidth;
+    if (LVAcc(FLCL).Columns[AIndex].MaxWidth > 0) and
+       (Result > LVAcc(FLCL).Columns[AIndex].MaxWidth) then
+      Result := LVAcc(FLCL).Columns[AIndex].MaxWidth;
+  end
+  else
+    Result := GetColWidth(AIndex);
+  if Result < 8 then Result := 8;
+end;
+
+function TCDListView.TotalColsWidth: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to ColCount - 1 do
+    Inc(Result, ColWidth(i));
+end;
+
+procedure TCDListView.SetColWidth(AIndex, AValue: Integer);
+begin
+  if AIndex < 0 then Exit;
+  if AIndex >= Length(FColWidths) then
+    SetLength(FColWidths, AIndex + 8);
+  FColWidths[AIndex] := AValue;
+  Invalidate;
+end;
+
+function TCDListView.GetColWidth(AIndex: Integer): Integer;
+begin
+  if (AIndex >= 0) and (AIndex < Length(FColWidths)) and (FColWidths[AIndex] > 0) then
+    Result := FColWidths[AIndex]
+  else
+    Result := 80;
+end;
+
+procedure TCDListView.ResetColWidths;
+begin
+  SetLength(FColWidths, 0);
+  Invalidate;
+end;
+
+function TCDListView.ColRect(AIndex: Integer): TRect;
+var
+  i, X, W: Integer;
+  R: TRect;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if AIndex < 0 then Exit;
+  R := BodyRect;
+  X := R.Left - FLeft;
+  for i := 0 to Min(AIndex, ColCount - 1) - 1 do
+    Inc(X, ColWidth(i));
+  if AIndex >= ColCount then Exit;
+  W := ColWidth(AIndex);
+  Result := Rect(X, R.Top, X + W, R.Bottom);
+end;
+
+function TCDListView.RowRect(AIndex: Integer): TRect;
+var
+  R: TRect;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if (AIndex < 0) or (FLCL = nil) then Exit;
+  R := BodyRect;
+  Result := Rect(R.Left, R.Top + (AIndex - FTop) * RowHeight,
+    R.Right, R.Top + (AIndex - FTop + 1) * RowHeight);
+end;
+
+function TCDListView.ItemAtY(AY: Integer): Integer;
+var
+  R: TRect;
+begin
+  Result := -1;
+  R := BodyRect;
+  if (AY < R.Top) or (AY >= R.Bottom) then Exit;
+  Result := FTop + (AY - R.Top) div RowHeight;
+  if (Result < 0) or (Result >= ItemCount) then Result := -1;
+end;
+
+function TCDListView.ColumnAtX(AX: Integer): Integer;
+var
+  i, X: Integer;
+begin
+  Result := -1;
+  X := BodyRect.Left - FLeft;
+  for i := 0 to ColCount - 1 do
+  begin
+    if (AX >= X) and (AX < X + ColWidth(i)) then Exit(i);
+    Inc(X, ColWidth(i));
+  end;
+end;
+
+procedure TCDListView.SetTop(AValue: Integer);
+var
+  MaxTop: Integer;
+begin
+  MaxTop := Max(0, ItemCount - VisRows);
+  if AValue < 0 then AValue := 0;
+  if AValue > MaxTop then AValue := MaxTop;
+  if FTop = AValue then Exit;
+  FTop := AValue;
+  if (FRightScrollBar <> nil) and (FRightScrollBar.Position <> FTop) then
+    FRightScrollBar.Position := FTop;
+  Invalidate;
+end;
+
+procedure TCDListView.SetLeft(AValue: Integer);
+var
+  MaxLeft: Integer;
+begin
+  MaxLeft := Max(0, TotalColsWidth - (BodyRect.Right - BodyRect.Left));
+  if AValue < 0 then AValue := 0;
+  if AValue > MaxLeft then AValue := MaxLeft;
+  if FLeft = AValue then Exit;
+  FLeft := AValue;
+  if (FBottomScrollBar <> nil) and (FBottomScrollBar.Position <> FLeft) then
+    FBottomScrollBar.Position := FLeft;
+  Invalidate;
+end;
+
+procedure TCDListView.SyncScrollBars;
+var
+  N, Vis: Integer;
+  TotalW, ClientW: Integer;
+begin
+  if (FRightScrollBar = nil) or (FBottomScrollBar = nil) then Exit;
+  if csDestroying in ComponentState then Exit;
+
+  N := ItemCount;
+  Vis := VisRows;
+  FRightScrollBar.Min := 0;
+  FRightScrollBar.Max := Max(N, 1);
+  FRightScrollBar.PageSize := Vis;
+  FRightScrollBar.SetIncrements(1, Vis);
+  FRightScrollBar.Visible := N > Vis;
+  if FTop > Max(0, N - Vis) then FTop := Max(0, N - Vis);
+  FRightScrollBar.Position := FTop;
+
+  TotalW := TotalColsWidth;
+  ClientW := ClientWidth - 4 -
+    IfThen(FRightScrollBar.Visible, FRightScrollBar.Width, 0);
+  FBottomScrollBar.Min := 0;
+  FBottomScrollBar.Max := Max(TotalW, 1);
+  FBottomScrollBar.PageSize := Max(ClientW, 1);
+  FBottomScrollBar.SetIncrements(16, ClientW);
+  FBottomScrollBar.Visible := (FViewStyle = vsReport) and (TotalW > ClientW);
+  if FLeft > Max(0, TotalW - ClientW) then FLeft := Max(0, TotalW - ClientW);
+  FBottomScrollBar.Position := FLeft;
+
+  { VisRows depends on whether the scrollbars exist, so one adjustment
+    pass is not always enough: re-clamp once the bars are final. }
+  Vis := VisRows;
+  if N > Vis then
+  begin
+    FRightScrollBar.Visible := True;
+    FRightScrollBar.PageSize := Vis;
+    FRightScrollBar.Max := Max(N, 1);
+    if FTop > Max(0, N - Vis) then
+    begin
+      FTop := Max(0, N - Vis);
+      FRightScrollBar.Position := FTop;
+    end;
+  end;
+
+  { The corner spacer only makes sense where the two bars actually meet;
+    leaving it visible with both bars hidden pins a 17x17 gray square
+    over the frame corner (visible on the demo's list view). }
+  FSpacer.Visible := FRightScrollBar.Visible and FBottomScrollBar.Visible;
+end;
+
+procedure TCDListView.InvalidateScrollBars;
+begin
+  SyncScrollBars;
+  Invalidate;
+end;
+
+procedure TCDListView.VScrollChange(Sender: TObject);
+begin
+  if FTop = FRightScrollBar.Position then Exit;
+  FTop := FRightScrollBar.Position;
+  Invalidate;
+end;
+
+procedure TCDListView.HScrollChange(Sender: TObject);
+begin
+  if FLeft = FBottomScrollBar.Position then Exit;
+  FLeft := FBottomScrollBar.Position;
+  Invalidate;
+end;
+
+procedure TCDListView.EnsureRowVisible(AIndex: Integer);
+var
+  Vis: Integer;
+begin
+  if (AIndex < 0) or (AIndex >= ItemCount) then Exit;
+  Vis := VisRows;
+  if AIndex < FTop then SetTop(AIndex)
+  else if AIndex >= FTop + Vis then SetTop(AIndex - Vis + 1);
+end;
+
+function TCDListView.VisibleRowCount: Integer;
+begin
+  Result := VisRows;
+end;
+
+function TCDListView.TopItemIndex: Integer;
+begin
+  Result := FTop;
+end;
+
+procedure TCDListView.Resize;
+begin
+  inherited Resize;
+  SyncScrollBars;
+end;
+
+procedure TCDListView.ClickSelect(AIndex: Integer; Shift: TShiftState);
+var
+  i: Integer;
+  It: TListItem;
+begin
+  if (FLCL = nil) or (AIndex < 0) or (AIndex >= ItemCount) or FLCL.OwnerData then Exit;
+  It := FLCL.Items[AIndex];
+  if FLCL.MultiSelect and (ssCtrl in Shift) then
+    It.Selected := not It.Selected
+  else if FLCL.MultiSelect and (ssShift in Shift) and (FLCL.SelCount > 0) then
+  begin
+    for i := 0 to FLCL.Items.Count - 1 do
+      if (i >= Min(AIndex, FLCL.Selected.Index)) and
+         (i <= Max(AIndex, FLCL.Selected.Index)) then
+        FLCL.Items[i].Selected := True
+      else
+        FLCL.Items[i].Selected := False;
+  end
+  else
+  begin
+    if not FLCL.MultiSelect then
+      for i := 0 to FLCL.Items.Count - 1 do
+        if FLCL.Items[i].Selected then FLCL.Items[i].Selected := False;
+    It.Selected := True;
+  end;
+  FLCL.ItemFocused := It;
+  EnsureRowVisible(AIndex);
+  Invalidate;
+end;
+
+procedure TCDListView.ToggleCheck(AIndex: Integer);
+begin
+  if (FLCL = nil) or (AIndex < 0) or (AIndex >= ItemCount) or FLCL.OwnerData then Exit;
+  FLCL.Items[AIndex].Checked := not FLCL.Items[AIndex].Checked;
+  Invalidate;
+end;
+
+procedure TCDListView.ColumnHeaderClick(AX: Integer);
+var
+  Col: Integer;
+begin
+  if FLCL = nil then Exit;
+  Col := ColumnAtX(AX);
+  if Col < 0 then Exit;
+  if LVAcc(FLCL).SortColumn = Col then
+  begin
+    if LVAcc(FLCL).SortDirection = sdAscending then
+      LVAcc(FLCL).SortDirection := sdDescending
+    else
+      LVAcc(FLCL).SortDirection := sdAscending;
+  end
+  else
+  begin
+    LVAcc(FLCL).SortColumn := Col;
+    LVAcc(FLCL).SortDirection := sdAscending;
+  end;
+  { TCustomListView.Sort runs OnCompare / CustomSort when the
+    application supplied one; with neither it is a no-op. }
+  if Assigned(LVAcc(FLCL).OnCompare) then
+    FLCL.Sort;
+  Invalidate;
+end;
+
+procedure TCDListView.MouseDown(Button: TMouseButton; Shift: TShiftState;
+  X, Y: integer);
+var
+  Idx: Integer;
+  R, CR: TRect;
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  if (Button <> mbLeft) or (FLCL = nil) then Exit;
+  R := BodyRect;
+  if (HeaderHeight > 0) and (Y >= 2) and (Y < R.Top) then
+  begin
+    ColumnHeaderClick(X);
+    Exit;
+  end;
+  Idx := ItemAtY(Y);
+  if Idx < 0 then Exit;
+  if FLCL.Checkboxes then
+  begin
+    CR := ColRect(0);
+    if (X >= CR.Left + 2) and (X <= CR.Left + 18) then
+    begin
+      ToggleCheck(Idx);
+      ClickSelect(Idx, Shift);
+      Exit;
+    end;
+  end;
+  ClickSelect(Idx, Shift);
+end;
+
+procedure TCDListView.MouseMove(Shift: TShiftState; X, Y: integer);
+var
+  Idx: Integer;
+begin
+  inherited MouseMove(Shift, X, Y);
+  Idx := ItemAtY(Y);
+  if Idx = FHot then Exit;
+  FHot := Idx;
+  Invalidate;
+end;
+
+procedure TCDListView.MouseUp(Button: TMouseButton; Shift: TShiftState;
+  X, Y: integer);
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  FHeaderDown := -1;
+end;
+
+procedure TCDListView.MouseLeave;
+begin
+  inherited MouseLeave;
+  if FHot >= 0 then
+  begin
+    FHot := -1;
+    Invalidate;
+  end;
+end;
+
+procedure TCDListView.KeyDown(var Key: word; Shift: TShiftState);
+var
+  Cur, NewIdx: Integer;
+  It: TListItem;
+begin
+  inherited KeyDown(Key, Shift);
+  if (FLCL = nil) or (ItemCount = 0) then Exit;
+  if FLCL.Selected <> nil then Cur := FLCL.Selected.Index else Cur := -1;
+  NewIdx := Cur;
+  case Key of
+    VK_UP:    if NewIdx > 0 then Dec(NewIdx) else NewIdx := 0;
+    VK_DOWN:  if NewIdx < ItemCount - 1 then Inc(NewIdx) else NewIdx := ItemCount - 1;
+    VK_PRIOR: NewIdx := Max(0, NewIdx - VisRows);
+    VK_NEXT:  NewIdx := Min(ItemCount - 1, NewIdx + VisRows);
+    VK_HOME:  NewIdx := 0;
+    VK_END:   NewIdx := ItemCount - 1;
+    VK_SPACE:
+      begin
+        if (Cur >= 0) and FLCL.Checkboxes then ToggleCheck(Cur);
+        Key := 0;
+        Exit;
+      end;
+    VK_RETURN:
+      begin
+        { A double click / Enter is reported through the LCL's own
+          DblClick path; nothing widgetset-specific to do here. }
+        Key := 0;
+        Exit;
+      end;
+  else
+    Exit;
+  end;
+  if NewIdx < 0 then Exit;
+  Key := 0;
+  ClickSelect(NewIdx, Shift);
+end;
+
+function TCDListView.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+var
+  Lines: Integer;
+begin
+  Result := True;
+  Lines := WheelDelta div 40;
+  if Lines = 0 then Lines := IfThen(WheelDelta > 0, 1, -1);
+  SetTop(FTop - Lines);
+end;
+
+procedure TCDListView.Paint;
+var
+  ACanvas: TCanvas;
+  R: TRect;
+  i: Integer;
+  MaxTop: Integer;
+  IsReport: Boolean;
+begin
+  ACanvas := Canvas;
+  IsReport := FViewStyle = vsReport;
+  if FLCL <> nil then
+    ACanvas.Font.Assign(FLCL.Font)
+  else
+    ACanvas.Font.Assign(Font);
+
+  { background: the control's own Color (clWindow by default) }
+  ACanvas.Brush.Style := bsSolid;
+  if (FLCL <> nil) and (FLCL.Color <> clNone) then
+    ACanvas.Brush.Color := FLCL.Color
+  else
+    ACanvas.Brush.Color := clWindow;
+  ACanvas.FillRect(ClientRect);
+
+  { sunken frame }
+  ACanvas.Pen.Style := psSolid;
+  ACanvas.Pen.Width := 1;
+  ACanvas.Pen.Color := FlatBorderColor;
+  ACanvas.MoveTo(0, 0);
+  ACanvas.LineTo(ClientWidth - 1, 0);
+  ACanvas.LineTo(ClientWidth - 1, ClientHeight - 1);
+  ACanvas.Pen.Color := FlatHighlightColor;
+  ACanvas.LineTo(0, ClientHeight - 1);
+  ACanvas.LineTo(0, 0);
+
+  if FLCL = nil then Exit;
+
+  SyncScrollBars;
+  R := BodyRect;
+
+  if IsReport then DrawHeader(ACanvas);
+
+  if (FViewStyle = vsIcon) or (FViewStyle = vsSmallIcon) then
+  begin
+    for i := FTop to ItemCount - 1 do
+    begin
+      if i > FTop + 200 then Break;   { cheap guard against huge lists }
+      DrawIconRow(ACanvas, i, R.Right - R.Left);
+    end;
+  end
+  else
+  begin
+    MaxTop := Min(ItemCount - 1, FTop + VisRows - 1);
+    for i := FTop to MaxTop do
+      DrawReportRow(ACanvas, i, RowRect(i));
+  end;
+end;
+
+procedure TCDListView.DrawHeader(ACanvas: TCanvas);
+var
+  i: Integer;
+  CR: TRect;
+  AR: TRect;
+  X: Integer;
+  Cap: string;
+begin
+  AR := Rect(2, 2, BodyRect.Right, BodyRect.Top);
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := clBtnFace;
+  ACanvas.FillRect(AR);
+
+  for i := 0 to ColCount - 1 do
+  begin
+    CR := ColRect(i);
+    if (CR.Right < AR.Left) or (CR.Left > AR.Right) then Continue;
+    if CR.Left < AR.Left then CR.Left := AR.Left;
+    if CR.Right > AR.Right then CR.Right := AR.Right;
+    CR.Top := AR.Top;
+    CR.Bottom := AR.Bottom;
+    if LVAcc(FLCL).Columns.Count > 0 then Cap := LVAcc(FLCL).Columns[i].Caption else Cap := '';
+
+    { raised 3D header cell }
+    ACanvas.Brush.Color := clBtnFace;
+    ACanvas.FillRect(CR);
+    ACanvas.Pen.Color := FlatHighlightColor;
+    ACanvas.MoveTo(CR.Left, CR.Bottom - 1);
+    ACanvas.LineTo(CR.Left, CR.Top);
+    ACanvas.LineTo(CR.Right - 1, CR.Top);
+    ACanvas.Pen.Color := FlatBorderColor;
+    ACanvas.LineTo(CR.Right - 1, CR.Bottom - 1);
+    ACanvas.LineTo(CR.Left, CR.Bottom - 1);
+
+    ACanvas.Brush.Style := bsClear;
+    ACanvas.Font.Color := clBtnText;
+    DrawTextClipped(ACanvas, Rect(CR.Left + 4, CR.Top, CR.Right - 4, CR.Bottom),
+      Cap, taLeftJustify);
+    ACanvas.Brush.Style := bsSolid;
+
+    { sort indicator }
+    if LVAcc(FLCL).SortColumn = i then
+    begin
+      X := CR.Right - 12;
+      ACanvas.Brush.Color := clBtnText;
+      ACanvas.Pen.Color := clBtnText;
+      if LVAcc(FLCL).SortDirection = sdAscending then
+      begin
+        ACanvas.Polygon([Point(X, CR.Bottom - 6), Point(X + 8, CR.Bottom - 6),
+          Point(X + 4, CR.Top + 5)]);
+      end
+      else
+      begin
+        ACanvas.Polygon([Point(X, CR.Top + 5), Point(X + 8, CR.Top + 5),
+          Point(X + 4, CR.Bottom - 6)]);
+      end;
+    end;
+  end;
+
+  ACanvas.Pen.Color := FlatBorderColor;
+  ACanvas.MoveTo(2, AR.Bottom);
+  ACanvas.LineTo(AR.Right, AR.Bottom);
+end;
+
+procedure TCDListView.DrawReportRow(ACanvas: TCanvas; AIndex: Integer;
+  const ARect: TRect);
+var
+  It, Tmp: TListItem;
+  i, Col, X: Integer;
+  CR: TRect;
+  Sel, IsFocused, Checked: Boolean;
+  S: string;
+  ImgIdx: Integer;
+  Box: TRect;
+  RowBg, RowFg, SelBg, SelFg: TColor;
+begin
+  if (AIndex < 0) or (AIndex >= ItemCount) then Exit;
+
+  Tmp := nil;
+  It := nil;
+  if FLCL.OwnerData then
+  begin
+    { Virtual mode: ask the application for the row through OnData. }
+    Tmp := TListItem.Create(FLCL.Items);
+    if Assigned(LVAcc(FLCL).OnData) then LVAcc(FLCL).OnData(FLCL, Tmp);
+    It := Tmp;
+  end
+  else
+    It := FLCL.Items[AIndex];
+
+  if It = nil then Exit;
+  try
+    IsFocused := It.Focused;
+    Sel := It.Selected;
+    if (not Sel) and IsFocused and (not FLCL.RowSelect) then
+      Sel := True;
+    Checked := It.Checked and FLCL.Checkboxes;
+
+    { Row colours belong to the control: Color for the background and
+      Font.Color for text. Only the selection band comes from the palette. }
+    RowBg := clWindow;
+    RowFg := clWindowText;
+    if FLCL <> nil then
+    begin
+      if FLCL.Color <> clNone then RowBg := FLCL.Color;
+      RowFg := FLCL.Font.Color;
+    end;
+    SelBg := clHighlight;
+    SelFg := clHighlightText;
+    if (FLCL <> nil) and (not FLCL.Focused) then
+    begin
+      SelBg := $00C0C0C0;
+      SelFg := RowFg;
+    end;
+
+    { highlight }
+    if Sel then
+    begin
+      ACanvas.Brush.Color := SelBg;
+      ACanvas.FillRect(ARect);
+      ACanvas.Font.Color := SelFg;
+    end
+    else
+    begin
+      ACanvas.Brush.Color := RowBg;
+      ACanvas.FillRect(ARect);
+      ACanvas.Font.Color := RowFg;
+    end;
+    ACanvas.Brush.Style := bsSolid;
+
+    { grid lines }
+    if FLCL.GridLines then
+    begin
+      ACanvas.Pen.Color := $00D0D0D0;
+      ACanvas.MoveTo(ARect.Left, ARect.Bottom - 1);
+      ACanvas.LineTo(ARect.Right, ARect.Bottom - 1);
+    end;
+
+    X := ARect.Left - FLeft;
+
+    { checkbox column, if enabled }
+    if FLCL.Checkboxes then
+    begin
+      Box := Rect(X + 4, (ARect.Top + ARect.Bottom) div 2 - 7,
+        X + 18, (ARect.Top + ARect.Bottom) div 2 + 7);
+      ACanvas.Brush.Color := clWindow;
+      ACanvas.Pen.Color := FlatBorderColor;
+      ACanvas.Rectangle(Box);
+      if Checked then
+      begin
+        ACanvas.Pen.Color := clWindowText;
+        ACanvas.Pen.Width := 2;
+        ACanvas.MoveTo(Box.Left + 3, Box.Top + 7);
+        ACanvas.LineTo(Box.Left + 6, Box.Bottom - 3);
+        ACanvas.LineTo(Box.Right - 3, Box.Top + 3);
+        ACanvas.Pen.Width := 1;
+      end;
+      Inc(X, 20);
+    end;
+
+    for Col := 0 to ColCount - 1 do
+    begin
+      CR := ColRect(Col);
+      if (CR.Right < ARect.Left) or (CR.Left > ARect.Right) then Continue;
+      CR.Top := ARect.Top;
+      CR.Bottom := ARect.Bottom;
+      if CR.Left < ARect.Left then CR.Left := ARect.Left;
+      if CR.Right > ARect.Right then CR.Right := ARect.Right;
+
+      if Col = 0 then
+      begin
+        S := It.Caption;
+        ImgIdx := It.ImageIndex;
+      end
+      else
+      begin
+        if Col - 1 < It.SubItems.Count then S := It.SubItems[Col - 1] else S := '';
+        if Col - 1 < It.SubItems.Count then ImgIdx := It.SubItemImages[Col - 1]
+        else ImgIdx := -1;
+      end;
+
+      if (Col = 0) and (ImgIdx >= 0) and (LVAcc(FLCL).SmallImages <> nil) then
+      begin
+        LVAcc(FLCL).SmallImages.Draw(ACanvas, CR.Left + 4,
+          (CR.Top + CR.Bottom - LVAcc(FLCL).SmallImages.Height) div 2, ImgIdx);
+        DrawTextClipped(ACanvas, Rect(CR.Left + 8 + LVAcc(FLCL).SmallImages.Width,
+          CR.Top, CR.Right - 4, CR.Bottom), S, taLeftJustify);
+      end
+      else
+        DrawTextClipped(ACanvas, Rect(CR.Left + (IfThen(Col = 0, X - CR.Left, 4)),
+          CR.Top, CR.Right - 4, CR.Bottom), S, taLeftJustify);
+
+      if (FViewStyle = vsReport) and (Col < ColCount - 1) then
+      begin
+        ACanvas.Pen.Color := $00D0D0D0;
+        ACanvas.MoveTo(CR.Right, CR.Top);
+        ACanvas.LineTo(CR.Right, CR.Bottom);
+      end;
+    end;
+
+    if IsFocused then
+    begin
+      ACanvas.Pen.Color := IfThen(Sel, SelFg, RowFg);
+      ACanvas.Pen.Style := psDot;
+      ACanvas.Brush.Style := bsClear;
+      ACanvas.Rectangle(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom);
+      ACanvas.Pen.Style := psSolid;
+      ACanvas.Brush.Style := bsSolid;
+    end;
+  finally
+    Tmp.Free;
+  end;
+end;
+
+procedure TCDListView.DrawIconRow(ACanvas: TCanvas; AIndex: Integer;
+  AWidth: Integer);
+var
+  It: TListItem;
+  CellW, CellH, PerRow, Col, Row, CX, CY: Integer;
+  R: TRect;
+  Img: TCustomImageList;
+begin
+  if (AIndex < 0) or (AIndex >= ItemCount) then Exit;
+  It := FLCL.Items[AIndex];
+  if It = nil then Exit;
+
+  if FViewStyle = vsIcon then
+  begin
+    CellW := 96; CellH := 76;
+    Img := TCustomImageList(LVAcc(FLCL).LargeImages);
+  end
+  else
+  begin
+    CellW := 140; CellH := 24;
+    Img := TCustomImageList(LVAcc(FLCL).SmallImages);
+  end;
+  PerRow := Max(1, AWidth div CellW);
+  Col := (AIndex - FTop) mod PerRow;
+  Row := (AIndex - FTop) div PerRow;
+  CX := BodyRect.Left + Col * CellW;
+  CY := BodyRect.Top + Row * CellH;
+
+  R := Rect(CX, CY, CX + CellW, CY + CellH);
+
+  { Same colour rules as report rows. }
+  if (FLCL.Color <> clNone) then
+    ACanvas.Brush.Color := FLCL.Color
+  else
+    ACanvas.Brush.Color := clWindow;
+  ACanvas.FillRect(R);
+  if It.Selected then
+  begin
+    if FLCL.Focused then
+    begin
+      ACanvas.Brush.Color := clHighlight;
+      ACanvas.Font.Color := clHighlightText;
+    end
+    else
+    begin
+      ACanvas.Brush.Color := $00C0C0C0;
+      ACanvas.Font.Color := FLCL.Font.Color;
+    end;
+    ACanvas.FillRect(R);
+  end
+  else
+    ACanvas.Font.Color := FLCL.Font.Color;
+
+  if (Img <> nil) and (It.ImageIndex >= 0) then
+  begin
+    if FViewStyle = vsIcon then
+      Img.Draw(ACanvas, CX + (CellW - Img.Width) div 2, CY + 4, It.ImageIndex)
+    else
+      Img.Draw(ACanvas, CX + 3, CY + (CellH - Img.Height) div 2, It.ImageIndex);
+  end;
+
+  if FViewStyle = vsIcon then
+  begin
+    if Img <> nil then
+      DrawTextClipped(ACanvas, Rect(CX + 2, CY + 8 + Img.Height, CX + CellW - 2, CY + CellH),
+        It.Caption, taCenter)
+    else
+      DrawTextClipped(ACanvas, Rect(CX + 2, CY + 2, CX + CellW - 2, CY + CellH),
+        It.Caption, taCenter);
+  end
+  else
+    DrawTextClipped(ACanvas, Rect(CX + 8 + IfThen(Img <> nil, Img.Width, 0), CY,
+      CX + CellW - 2, CY + CellH), It.Caption, taLeftJustify);
 end;
 
 { TCDToolBar }

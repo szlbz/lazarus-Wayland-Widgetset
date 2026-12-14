@@ -87,6 +87,12 @@ begin
     else if CDNeedsKeyboardInput(ALCLControl) then
       ShowVirtualKeyboard();
 
+    { Mark the keyboard-focused button so WLPaintForm can draw a ring. }
+    if CDKeyboardNavFocus and (ALCLControl is TCustomButton) then
+      CDSetButtonFocusMark(TCustomButton(ALCLControl), True)
+    else
+      CDSetButtonFocusMark(nil, False);
+
     // Invalidate the entire window to reflect the focus change
     LCLIntf.InvalidateRect(lForm.Handle, nil, False);
   end;

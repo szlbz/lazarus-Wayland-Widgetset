@@ -5837,5 +5837,6 @@ cleanall: clean
 	$(MAKE) -C interfaces/wince clean
 	$(MAKE) -C interfaces/mui clean
 	$(MAKE) -C interfaces/wayland clean
+	$(MAKE) -C interfaces/drmkms clean
 distclean: clean
 	${DELTREE} units/*

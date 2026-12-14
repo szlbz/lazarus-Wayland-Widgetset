@@ -172,6 +172,7 @@ type
     procedure StoreParams(SBStyle: Integer; const Info: TScrollInfo); // updates pending + live
     procedure ReadParams(SBStyle: Integer; var Info: TScrollInfo);
     procedure SetVisibility(SBStyle: Integer; bShow: Boolean);  // SB_HORZ / VERT / BOTH
+    procedure UpdateBarBounds;
   end;
 
 // Returns the TCDScrollBars helper attached to AHandle, creating it on first
@@ -179,6 +180,19 @@ type
 function GetOrCreateScrollBars(AHandle: HWND): TCDScrollBars;
 // Returns the helper, or nil if none was ever created. Doesn't allocate.
 function FindScrollBars(AHandle: HWND): TCDScrollBars;
+// True when AControl is one of the scrollbars TCDScrollBars hosts inside
+// AParent's client area (they are overlays, not content).
+function IsHostScrollBarOf(AControl, AParent: TWinControl): Boolean;
+
+{ True while a runtime palette/style switch propagates: bypass the
+  alClient-child optimisation so TPageControl/TTabSheet images are rebuilt. }
+var
+  CDForceDrawAllControlBackgrounds: Boolean = False;
+
+procedure CDMarkControlTreeInvalid(ACDWinControl: TCDWinControl);
+procedure CDMarkFormTreeInvalid(AForm: TCustomForm);
+procedure CDRefreshControlEraseBrush(AWinControl: TWinControl);
+procedure CDWLForceRepaint;
 
 // Routines for form managing (both native and non-native)
 
@@ -207,11 +221,14 @@ procedure UpdateControlLazImageAndCanvas(var AImage: TLazIntfImage;
   AFreeImageOnUpdate: Boolean = True; ADataOwner: Boolean = True);
 procedure DrawFormBackground(var AImage: TLazIntfImage; var ACanvas: TLazCanvas; AForm: TCustomForm);
 procedure RenderChildWinControls(var AImage: TLazIntfImage;
-  var ACanvas: TLazCanvas; ACDControlsList: TFPList; ACDForm: TCDForm);
+  var ACanvas: TLazCanvas; ACDControlsList: TFPList; ACDForm: TCDForm;
+  const AParentClip: TRect; AOwner: TWinControl = nil);
 function RenderWinControl(var AImage: TLazIntfImage;
-  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm): Boolean;
+  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm;
+  const AParentClip: TRect): Boolean;
 procedure RenderWinControlAndChildren(var AImage: TLazIntfImage;
-  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm);
+  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm;
+  const AParentClip: TRect);
 procedure RenderForm(var AImage: TLazIntfImage;
   var ACanvas: TLazCanvas; AForm: TCustomForm);
 function FindControlWhichReceivedEvent(AForm: TCustomForm;
@@ -236,6 +253,8 @@ function RemoveAccelChars(AStr: string): string;
 var
   CDFormPaintCount: LongInt = 0;
   CDTextOutCount: LongInt = 0;
+  { One-shot diagnostic for the hosted-scrollbar ordering (CD_DEBUG_HOSTBARS). }
+  CDHostBarDumpDone: Boolean = False;
 
 // Timers list management (for platforms that need it)
 
@@ -257,7 +276,7 @@ procedure FontsScanDir(APath: string; var AFontPaths: TStringList; var AFontList
 
 implementation
 
-uses customdrawnint;
+uses customdrawnint, customdrawn_common;
 
 var
   // List with the Z-order of non-native forms, index=0 is the bottom-most form
@@ -511,16 +530,108 @@ end;
 // This does not render the win control itself, only it's children
 // The WinControls themselves will render child TControls not descending from TWinControl
 procedure RenderChildWinControls(var AImage: TLazIntfImage;
-  var ACanvas: TLazCanvas; ACDControlsList: TFPList; ACDForm: TCDForm);
+  var ACanvas: TLazCanvas; ACDControlsList: TFPList; ACDForm: TCDForm;
+  const AParentClip: TRect; AOwner: TWinControl);
 var
   i, lChildrenCount: Integer;
   lCDWinControl: TCDWinControl;
+
+  { The hosted scrollbars of a TScrollBox are ordinary children of the box,
+    and LCL creates them before the content (they exist as soon as the box
+    gets a handle), so both child lists end with the bars at the *bottom*:
+    every item is painted on top of them, a scrollbox has no visible bar at
+    all, and a click in the bar strip is routed to the item underneath --
+    which is why the bar cannot be dragged.
+
+    They are chrome pinned to the client edges, the role a native scrollbar
+    plays in the non-client area, so they belong on top. Both orders are the
+    same order -- RenderChildWinControls paints front to back and
+    TLazRegionWithChilds.IsPointInRegion walks `Childs` from the end -- so
+    moving the bars to the end of the two lists fixes painting and hit
+    testing in one go. Done here because this is the single point where a
+    parent and its children are known together on every frame; the move is
+    idempotent once the bars are already last. }
+  procedure PromoteHostBars;
+  var
+    lCD: TCDWinControl;
+    lParent: TCDWinControl;
+    R: TLazRegionWithChilds;
+    j: Integer;
+
+    function IsBar(ACD: TCDWinControl): Boolean;
+    begin
+      Result := (ACD <> nil) and (ACD.WinControl <> nil)
+        and IsHostScrollBarOf(ACD.WinControl, AOwner);
+    end;
+
+  begin
+    if AOwner = nil then Exit;
+    { Walking backwards and re-appending keeps the relative order of the
+      bars and does not disturb the content order. }
+    if ACDControlsList <> nil then
+      for j := ACDControlsList.Count-1 downto 0 do
+      begin
+        lCD := TCDWinControl(ACDControlsList.Items[j]);
+        if IsBar(lCD) then
+        begin
+          ACDControlsList.Delete(j);
+          ACDControlsList.Add(lCD);
+        end;
+      end;
+    { The region tree is built in the same order, but matched by UserData
+      instead of by index: TGraphicControls have a region here and no entry
+      in the child list, so the two lists are not guaranteed parallel. }
+    if not AOwner.HandleAllocated then Exit;
+    lParent := TCDWinControl(AOwner.Handle);
+    if (lParent = nil) or (lParent.Region = nil) then Exit;
+    for j := lParent.Region.Childs.Count-1 downto 0 do
+    begin
+      R := TLazRegionWithChilds(lParent.Region.Childs.Items[j]);
+      if (R.UserData is TWinControl)
+         and IsHostScrollBarOf(TWinControl(R.UserData), AOwner) then
+      begin
+        lParent.Region.Childs.Delete(j);
+        lParent.Region.Childs.Add(R);
+      end;
+    end;
+  end;
+
 begin
   lChildrenCount := ACDControlsList.Count;
   {$ifdef VerboseCDWinControl}
   DebugLn(Format('[RenderChildWinControls] ACanvas=%x ACDControlsList=%x lChildrenCount=%d',
     [PtrInt(ACanvas), PtrInt(ACDControlsList), lChildrenCount]));
   {$endif}
+
+  PromoteHostBars;
+
+  if (not CDHostBarDumpDone) and (AOwner is TScrollBox)
+     and (GetEnvironmentVariable('CD_DEBUG_HOSTBARS') <> '') then
+  begin
+    CDHostBarDumpDone := True;
+    WriteLn(StdErr, 'HOSTBARS ', AOwner.Name, ':', AOwner.ClassName,
+      ' children=', lChildrenCount);
+    for i := 0 to lChildrenCount-1 do
+    begin
+      lCDWinControl := TCDWinControl(ACDControlsList.Items[i]);
+      WriteLn(StdErr, Format('  [%d] %s L=%d T=%d W=%d H=%d vis=%s host=%s inv=%d reg=%d,%d,%d,%d',
+        [i, lCDWinControl.WinControl.ClassName,
+         lCDWinControl.WinControl.Left, lCDWinControl.WinControl.Top,
+         lCDWinControl.WinControl.Width, lCDWinControl.WinControl.Height,
+         BoolToStr(lCDWinControl.WinControl.Visible, True),
+         BoolToStr(IsHostScrollBarOf(lCDWinControl.WinControl, AOwner), True),
+         lCDWinControl.InvalidateCount,
+         lCDWinControl.Region.Rect.Left, lCDWinControl.Region.Rect.Top,
+         lCDWinControl.Region.Rect.Right, lCDWinControl.Region.Rect.Bottom]));
+      if lCDWinControl.CDControl <> nil then
+        WriteLn(StdErr, Format('       cd=%s L=%d T=%d W=%d H=%d vis=%s',
+          [lCDWinControl.CDControl.ClassName,
+           lCDWinControl.CDControl.Left, lCDWinControl.CDControl.Top,
+           lCDWinControl.CDControl.Width, lCDWinControl.CDControl.Height,
+           BoolToStr(lCDWinControl.CDControl.Visible, True)]));
+    end;
+    Flush(StdErr);
+  end;
 
   for i := 0 to lChildrenCount-1 do
   begin
@@ -530,7 +641,7 @@ begin
 
     lCDWinControl := TCDWinControl(ACDControlsList.Items[i]);
 
-    RenderWinControlAndChildren(AImage, ACanvas, lCDWinControl, ACDForm);
+    RenderWinControlAndChildren(AImage, ACanvas, lCDWinControl, ACDForm, AParentClip);
   end;
 end;
 
@@ -568,8 +679,79 @@ begin
   {$endif}
 end;
 
+procedure CDRefreshControlEraseBrush(AWinControl: TWinControl);
+var
+  lColor, lResolved: TColor;
+begin
+  if AWinControl = nil then Exit;
+  lColor := AWinControl.Color;
+  if lColor = clNone then Exit;
+  { TWinControl caches its erase brush; toggling through clNone refreshes it
+    while preserving the symbolic colour for later switches. }
+  lResolved := AWinControl.GetRGBColorResolvingParent;
+  AWinControl.Color := clNone;
+  AWinControl.Color := lColor;
+  AWinControl.Brush.Color := lResolved;
+end;
+
+procedure CDMarkControlTreeInvalid(ACDWinControl: TCDWinControl);
+var
+  i: Integer;
+  lInjected: TCDWinControl;
+  lWinControl: TWinControl;
+begin
+  if ACDWinControl = nil then Exit;
+  if ACDWinControl.InvalidateCount < 1 then ACDWinControl.InvalidateCount := 1;
+  lWinControl := ACDWinControl.WinControl;
+  CDRefreshControlEraseBrush(lWinControl);
+  if ACDWinControl.CDControlInjected and (ACDWinControl.CDControl <> nil) and
+     (ACDWinControl.CDControl.Handle <> 0) then
+  begin
+    lInjected := TCDWinControl(ACDWinControl.CDControl.Handle);
+    if (lInjected <> nil) and (lInjected <> ACDWinControl) then
+    begin
+      if lInjected.InvalidateCount < 1 then lInjected.InvalidateCount := 1;
+      CDRefreshControlEraseBrush(lInjected.WinControl);
+    end;
+  end;
+  if ACDWinControl.Children <> nil then
+    for i := 0 to ACDWinControl.Children.Count - 1 do
+      CDMarkControlTreeInvalid(TCDWinControl(ACDWinControl.Children.Items[i]));
+end;
+
+procedure CDMarkFormTreeInvalid(AForm: TCustomForm);
+var
+  lList: TFPList;
+  lNode: TCDWinControl;
+  i: Integer;
+begin
+  if (AForm = nil) or (not AForm.HandleAllocated) then Exit;
+  lList := GetCDWinControlList(AForm);
+  if lList = nil then Exit;
+  for i := 0 to lList.Count - 1 do
+  begin
+    lNode := TCDWinControl(lList.Items[i]);
+    if lNode = nil then Continue;
+    CDMarkControlTreeInvalid(lNode);
+  end;
+end;
+
+procedure CDWLForceRepaint;
+var
+  i: Integer;
+begin
+  CDForceDrawAllControlBackgrounds := True;
+  { InvalidateRect on each form already re-arms the compositor's
+    PendingDraw; this pass marks the widgetset control tree, which is
+    separate from the LCL tree and is what RenderWinControl walks. }
+  for i := 0 to Screen.CustomFormCount - 1 do
+    if Screen.CustomForms[i] <> nil then
+      CDMarkFormTreeInvalid(Screen.CustomForms[i]);
+end;
+
 function RenderWinControl(var AImage: TLazIntfImage; var ACanvas: TLazCanvas;
-  ACDWinControl: TCDWinControl; ACDForm: TCDForm): Boolean;
+  ACDWinControl: TCDWinControl; ACDForm: TCDForm;
+  const AParentClip: TRect): Boolean;
 var
   lWinControl, lParentControl: TWinControl;
   struct : TPaintStruct;
@@ -585,6 +767,8 @@ var
   lGroupPoints: Integer;
   lGroupAscent, lGroupDescent: Integer;
   lGroupCaptionMiddle: Integer;
+  lClipRect, lParentClipRect: TRect;
+  lBlitDest: TRect;
 begin
   Result := False;
 
@@ -607,7 +791,7 @@ begin
 
   // Disable the drawing itself, but keep the window org and region operations
   // or else clicking and other things are broken
-  lDrawControl := ACDWinControl.IsControlBackgroundVisible();
+  lDrawControl := ACDWinControl.IsControlBackgroundVisible() or CDForceDrawAllControlBackgrounds;
 
   // Save the Canvas state
   ACanvas.SaveState;
@@ -624,7 +808,26 @@ begin
   ACDWinControl.Region.Rect := Bounds(lBaseWindowOrg.X, lBaseWindowOrg.Y - ACDForm.ScrollY,
     lWinControl.Width, lWinControl.Height);
   lRegion := TLazRegionWithChilds.Create;
-  lRegion.Assign(ACDWinControl.Region);
+  { A child must never paint outside its parent. RenderWinControl replaces
+    the canvas region with the child's own bounds, so without this
+    intersection a button scrolled below a TScrollBox keeps drawing over
+    the form background (and its glyphs cover the next sibling). All
+    clipping travels as plain TRects: TFPCustomCanvas.SetClipRegion frees
+    the region object it holds on the next assignment, so no region object
+    may be kept around or passed down the render tree -- only rectangles. }
+  lClipRect := ACDWinControl.Region.Rect;
+  if (AParentClip.Right > AParentClip.Left) and
+     (AParentClip.Bottom > AParentClip.Top) then
+    if not IntersectRect(lClipRect, lClipRect, AParentClip) then
+    begin
+      { The control lies completely outside its parent (e.g. an item of a
+        TScrollBox scrolled past the bottom). Skip the whole subtree: the
+        injected TCDIntf* child below would otherwise receive an empty
+        parent clip and paint itself at full bounds, outside the parent. }
+      ACanvas.RestoreState(-1);
+      Exit(False);
+    end;
+  lRegion.SetAsSimpleRectRegion(lClipRect);
   ACanvas.ClipRegion := lRegion;
 
   lControlCanvas := ACanvas;
@@ -702,8 +905,23 @@ begin
 
   // Here we actually blit the control to the form canvas
   if lDrawControl then
-  ACanvas.CanvasCopyRect(ACDWinControl.ControlCanvas, 0, 0, 0, 0,
-    lWinControl.Width, lWinControl.Height);
+  begin
+    { CanvasCopyRect moves raw scanlines and IGNORES the canvas clip region,
+      so the intersection computed above would have no effect on the blit
+      and a control scrolled below its parent (TScrollBox) would still
+      paint through. Apply the clip here: shrink the blit to the part of
+      the control that survives the clip rectangle. }
+    lBlitDest := Bounds(lBaseWindowOrg.X, lBaseWindowOrg.Y - ACDForm.ScrollY,
+      lWinControl.Width, lWinControl.Height);
+    if IntersectRect(lBlitDest, lBlitDest, lClipRect) then
+      ACanvas.CanvasCopyRect(ACDWinControl.ControlCanvas,
+        lBlitDest.Left - lBaseWindowOrg.X,
+        lBlitDest.Top - (lBaseWindowOrg.Y - ACDForm.ScrollY),
+        lBlitDest.Left - lBaseWindowOrg.X,
+        lBlitDest.Top - (lBaseWindowOrg.Y - ACDForm.ScrollY),
+        lBlitDest.Right - lBlitDest.Left,
+        lBlitDest.Bottom - lBlitDest.Top);
+  end;
 
   { Group captions straddle the frame line -- half of the text height above
     the line, half below, the way GTK and Win32 draw them. The upper half
@@ -760,7 +978,7 @@ begin
           lGroupCaptionMiddle + (lGroupAscent - lGroupDescent) div 2
             + lBaseWindowOrg.Y - ACDForm.ScrollY,
           lWinControl.Caption, lFontPath, lGroupPoints,
-          TColorToFPColor(clBtnText));
+          TColorToFPColor(ColorToRGB(clBtnText))); { follow active palette }
       finally
         ACanvas.Clipping := lWasClipping;
       end;
@@ -775,13 +993,23 @@ end;
 
 // Render a WinControl and all it's children
 procedure RenderWinControlAndChildren(var AImage: TLazIntfImage;
-  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm);
+  var ACanvas: TLazCanvas; ACDWinControl: TCDWinControl; ACDForm: TCDForm;
+  const AParentClip: TRect);
+var
+  ChildClip: TRect;
 begin
-  if not RenderWinControl(AImage, ACanvas, ACDWinControl, ACDForm) then Exit;
+  if not RenderWinControl(AImage, ACanvas, ACDWinControl, ACDForm, AParentClip) then Exit;
 
+  { RenderWinControl installed the child's (already intersected) clip on the
+    canvas. Pass its rectangle down by VALUE: TFPCustomCanvas.SetClipRegion
+    frees the region object it holds on every new assignment, so region
+    OBJECTS must never travel through the render tree -- only rectangles.
+    (OHOS learned this the hard way too; see its RenderWinControl comment.) }
+  ChildClip := TLazRegion(ACanvas.ClipRegion).Rect;
   // Now Draw all sub-controls
   if ACDWinControl.Children <> nil then
-    RenderChildWinControls(AImage, ACanvas, ACDWinControl.Children, ACDForm);
+    RenderChildWinControls(AImage, ACanvas, ACDWinControl.Children,
+      ACDForm, ChildClip, ACDWinControl.WinControl);
 end;
 
 // Draws a form and all of its child controls
@@ -807,6 +1035,10 @@ begin
     typing in the edit" symptom. The form-level paint is by definition a
     whole-surface operation, so clipping must be off here. }
   ACanvas.Clipping := False;
+  { The region itself is NOT cleared by SaveState/RestoreState (see above).
+    Clear it explicitly so the first top-level child starts with no parent
+    clip rather than inheriting the last frame's leaf region. }
+  ACanvas.ClipRegion := nil;
 
   { Same class of leak for the origin: while painting a graphic control the
     LCL moves the canvas origin to that control's position, and
@@ -826,7 +1058,7 @@ begin
   // then we need to force drawing the background to erase old contents of the buffer
   //
   // Consider also if the user wants to manually disable the background drawing
-  lDrawControl := lWindowHandle.IsControlBackgroundVisible() or (AForm.Height < AImage.Height);
+  lDrawControl := lWindowHandle.IsControlBackgroundVisible() or (AForm.Height < AImage.Height) or CDForceDrawAllControlBackgrounds;
   if Assigned(CDWidgetset.DisableFormBackgroundDrawingProc) then
   begin
     if not CDWidgetset.DisableFormBackgroundDrawingProc(AForm) then
@@ -861,7 +1093,8 @@ begin
   end;
 
   // Now paint all child win controls
-  RenderChildWinControls(AImage, ACanvas, GetCDWinControlList(AForm), lWindowHandle);
+  RenderChildWinControls(AImage, ACanvas, GetCDWinControlList(AForm), lWindowHandle,
+    Rect(0, 0, AImage.Width, AImage.Height), AForm);
 end;
 
 function FindControlWhichReceivedEvent(AForm: TCustomForm;
@@ -1306,22 +1539,64 @@ begin
                                  a zero-sized control entering the form's
                                  paint pipeline before AlignControls runs }
   Bar.Kind := Kind;
+  { Do NOT use Align=alRight/alBottom here. TScrollingWinControl aligns
+    children against GetLogicalClientRect, whose bottom/right is the scroll
+    *range* (content height), not the visible client height. A scrollbar
+    aligned that way grows to the content height: on a 460-high TScrollBox
+    with 702 pixels of buttons the bar became 702 high, pushing its down
+    arrow below the form where it could neither be seen nor clicked. Native
+    backends keep the bar in the non-client area sized to the physical
+    client rect; here we place it explicitly instead. }
+  Bar.Align := alNone;
   if Kind = sbHorizontal then
-  begin
-    Bar.Align := alBottom;
-    Bar.OnScroll := @HSBScroll;
-  end
+    Bar.OnScroll := @HSBScroll
   else
-  begin
-    Bar.Align := alRight;
     Bar.OnScroll := @VSBScroll;
-  end;
   Bar.Parent := FOwner;          { handle is allocated here; ApplyParams
                                    then has the inner TCDIntfScrollBar to
                                    push SmallChange/LargeChange into. }
   if Kind = sbHorizontal then ApplyParams(Bar, FHParams)
                          else ApplyParams(Bar, FVParams);
   Result := Bar;
+end;
+
+procedure TCDScrollBars.UpdateBarBounds;
+var
+  VBar, HBar: TScrollBar;
+  CW, CH: Integer;
+begin
+  if FOwner = nil then Exit;
+  CW := FOwner.ClientWidth;
+  CH := FOwner.ClientHeight;
+  VBar := GetBar(SB_VERT);
+  HBar := GetBar(SB_HORZ);
+  { CW/CH are the physical client size: TWSCustomWinControl.GetClientRect is
+    not overridden in this backend, so LCL's ClientWidth/Height already
+    includes the strip the bars sit on (LCL derives the scroll Page from
+    "client minus bar width" on its own, and the demo reports exactly that:
+    ClientW=420, page=404). Adding the bar thickness here -- as an earlier
+    revision did, assuming GetClientRect already excluded the bars -- pushed
+    both bars a full bar-width past the client edge: the vertical one landed
+    at x=420..436 inside a 420-wide box, outside the parent clip, and was
+    never drawn. The bars are pinned to the last bar-width strip of the
+    client area instead, which is also where the content ends at maximum
+    scroll. }
+  if (VBar <> nil) and VBar.Visible then
+  begin
+    if VBar.Width <= 0 then VBar.Width := 17;
+    if (HBar <> nil) and HBar.Visible then
+      VBar.SetBounds(CW - VBar.Width, 0, VBar.Width, Max(1, CH - HBar.Height))
+    else
+      VBar.SetBounds(CW - VBar.Width, 0, VBar.Width, Max(1, CH));
+  end;
+  if (HBar <> nil) and HBar.Visible then
+  begin
+    if HBar.Height <= 0 then HBar.Height := 17;
+    if (VBar <> nil) and VBar.Visible then
+      HBar.SetBounds(0, CH - HBar.Height, Max(1, CW - VBar.Width), HBar.Height)
+    else
+      HBar.SetBounds(0, CH - HBar.Height, Max(1, CW), HBar.Height);
+  end;
 end;
 
 procedure TCDScrollBars.ApplyParams(Bar: TScrollBar; const Info: TScrollInfo);
@@ -1482,6 +1757,7 @@ procedure TCDScrollBars.SetVisibility(SBStyle: Integer; bShow: Boolean);
 begin
   if SBStyle in [SB_HORZ, SB_BOTH] then ApplyOne(SB_HORZ);
   if SBStyle in [SB_VERT, SB_BOTH] then ApplyOne(SB_VERT);
+  UpdateBarBounds;
 end;
 
 procedure TCDScrollBars.DispatchScroll(LMMsg: Cardinal; ABar: TScrollBar;
@@ -1523,6 +1799,21 @@ begin
   if AHandle = 0 then Exit;
   Base := TCDBaseControl(AHandle);
   Result := TCDScrollBars(Base.Props[CDScrollBarsKey]);
+end;
+
+function IsHostScrollBarOf(AControl, AParent: TWinControl): Boolean;
+{ True when AControl is one of the scrollbars TCDScrollBars hosts inside
+  AParent's client area. Those bars are pinned to the client edges: they
+  neither move with AParent's scroll offset nor count as content. }
+var
+  Bars: TCDScrollBars;
+begin
+  Result := False;
+  if (AControl = nil) or (AParent = nil) then Exit;
+  if not AParent.HandleAllocated then Exit;
+  Bars := FindScrollBars(AParent.Handle);
+  if Bars = nil then Exit;
+  Result := (AControl = Bars.GetBar(SB_HORZ)) or (AControl = Bars.GetBar(SB_VERT));
 end;
 
 function GetOrCreateScrollBars(AHandle: HWND): TCDScrollBars;
@@ -1664,6 +1955,10 @@ function TCDForm.GetWinControl: TWinControl;
 begin
   Result := LCLForm;
 end;
+
+initialization
+  { Runtime style/palette switches report back here. }
+  CDForceRepaintProc := @CDWLForceRepaint;
 
 end.
 

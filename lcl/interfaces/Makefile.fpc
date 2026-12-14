@@ -2,7 +2,8 @@
 main=lcl
 
 [target]
-dirs=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland
+dirs=gtk gtk2 gtk3 win32 wince qt qt5 qt6 carbon fpgui nogui cocoa customdrawn mui wayland ohos
+dirs_linux=drmkms
 
 [default]
 dir=$(LCL_PLATFORM)
