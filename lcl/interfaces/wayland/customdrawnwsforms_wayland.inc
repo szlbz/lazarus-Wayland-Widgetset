@@ -256,7 +256,7 @@ var
   MenuTop, MenuX, MenuIdx, MenuW, MenuTextTop, MenuTextH: LongInt;
   lPal: TCDColorPalette;
   lBack, lLine, lHot, lText: TFPColor;
-  lTitleBG, lTitleBtn, lTitleText, lTitleLine: TFPColor;
+  lTitleBG, lTitleText: TFPColor;
   lRGB: LongWord;
   MenuCap: string;
   lFocusPos: TPoint;
@@ -265,6 +265,90 @@ var
   DiagTextBefore: LongInt;
   DiagInkBefore: LongInt;
   {$ENDIF}
+
+  { Flat caption button: no grey box, a 10x10 one-pixel glyph centred in
+    the 22x22 hit rect (6px margins each side).  Hovering washes the face
+    (darker on a light strip, lighter on a dark one) and turns close red,
+    the same language the drmkms backend uses. }
+  procedure DrawTitleButton(const ARect: TRect; AKind: Integer);
+  var
+    GX, GY: LongInt;
+    Hovered: Boolean;
+    Face, Glyph: TFPColor;
+  begin
+    if ARect.Right <= ARect.Left then Exit;
+    Hovered := WI.HoverBtn = AKind;
+    Face := lTitleBG;
+    if Hovered then
+    begin
+      if AKind = 2 then
+      begin
+        Face := TColorToFPColor(RGBToColor(232, 17, 35));
+        Glyph := TColorToFPColor(RGBToColor(255, 255, 255));
+      end
+      else
+      begin
+        if LongInt(lTitleBG.Red) + LongInt(lTitleBG.Green) +
+           LongInt(lTitleBG.Blue) > 3 * 32768 then
+          Face := FPColor(Word(LongInt(lTitleBG.Red) * 86 div 100),
+            Word(LongInt(lTitleBG.Green) * 86 div 100),
+            Word(LongInt(lTitleBG.Blue) * 86 div 100), lTitleBG.Alpha)
+        else
+          Face := FPColor(
+            Word(LongInt(lTitleBG.Red) +
+              (65535 - LongInt(lTitleBG.Red)) * 18 div 100),
+            Word(LongInt(lTitleBG.Green) +
+              (65535 - LongInt(lTitleBG.Green)) * 18 div 100),
+            Word(LongInt(lTitleBG.Blue) +
+              (65535 - LongInt(lTitleBG.Blue)) * 18 div 100),
+            lTitleBG.Alpha);
+        Glyph := lTitleText;
+      end;
+      FullCanvas.Brush.FPColor := Face;
+      FullCanvas.FillRect(ARect);
+    end
+    else
+      Glyph := lTitleText;
+
+    FullCanvas.Pen.FPColor := Glyph;
+    FullCanvas.Pen.Width := 1;
+    GX := ARect.Left + 6;
+    GY := ARect.Top + 6;
+    case AKind of
+      0: { Minimise: 10x1 rule on the glyph's middle row. }
+        FullCanvas.Line(GX, GY + 5, GX + 9, GY + 5);
+      1:
+        if WI.Maximized then
+        begin
+          { Restore: back 8x8 square whose lower-right corner is covered
+            by the front one; the front interior is filled with the face
+            colour before its outline is drawn. }
+          FullCanvas.Line(GX, GY, GX + 7, GY);
+          FullCanvas.Line(GX, GY, GX, GY + 7);
+          FullCanvas.Line(GX, GY + 7, GX + 7, GY + 7);
+          FullCanvas.Line(GX + 7, GY, GX + 7, GY + 7);
+          FullCanvas.Brush.FPColor := Face;
+          FullCanvas.FillRect(Rect(GX + 3, GY + 3, GX + 9, GY + 9));
+          FullCanvas.Line(GX + 2, GY + 2, GX + 9, GY + 2);
+          FullCanvas.Line(GX + 2, GY + 2, GX + 2, GY + 9);
+          FullCanvas.Line(GX + 2, GY + 9, GX + 9, GY + 9);
+          FullCanvas.Line(GX + 9, GY + 2, GX + 9, GY + 9);
+        end
+        else
+        begin
+          { Maximise: 10x10 outlined square. }
+          FullCanvas.Line(GX, GY, GX + 9, GY);
+          FullCanvas.Line(GX, GY, GX, GY + 9);
+          FullCanvas.Line(GX, GY + 9, GX + 9, GY + 9);
+          FullCanvas.Line(GX + 9, GY, GX + 9, GY + 9);
+        end;
+      2: { Close: symmetric 10x10 X. }
+        begin
+          FullCanvas.Line(GX, GY, GX + 9, GY + 9);
+          FullCanvas.Line(GX + 9, GY, GX, GY + 9);
+        end;
+    end;
+  end;
 begin
   if (WI = nil) or (WI.LCLForm = nil) then Exit;
 
@@ -432,23 +516,12 @@ begin
         Byte(Round(Green(lRGB) * 0.94)),
         Byte(Round(Blue(lRGB) * 0.94)));
       lTitleBG := TColorToFPColor(TColor(lRGB));
-      lRGB := ColorToRGB(lPal.BtnFace);
-      lTitleBtn := TColorToFPColor(TColor(lRGB));
-      lTitleLine := lTitleText;
       FullCanvas.Brush.FPColor := lTitleBG;
       FullCanvas.FillRect(0, 0, W, WI.DecorHeight);
-      FullCanvas.Brush.FPColor := lTitleBtn;
-      FullCanvas.FillRect(WI.MinBtnRect);
-      FullCanvas.FillRect(WI.MaxBtnRect);
-      FullCanvas.FillRect(WI.CloseBtnRect);
 
       { Title text is drawn by WLDualTextOut with its own EasyLazFreeType
-        face and the window buttons are vector lines -- there is no
-        TextOut here. The old fcl-image TFreeTypeFont was assigned to
-        FullCanvas.Font only to satisfy a stale TextOut comment, but its
-        unit dlopen()s libfreetype.so by a hard-coded name, which fails on
-        systems that only ship the versioned libfreetype.so.6. Resolve the
-        font path directly and let WLDualTextOut rasterise it. }
+        face; there is no TextOut here.  Resolve the font path directly and
+        let WLDualTextOut rasterise it. }
       FillChar(LF, SizeOf(LF), 0);
       LF.lfHeight := -12;
       StrPCopy(LF.lfFaceName, 'default');
@@ -460,42 +533,11 @@ begin
       WLDualTextOut(FullCanvas, 8, (WI.DecorHeight + 10) div 2,
         WI.LCLForm.Caption, FontPath, 9, lTitleText);
 
-      { Draw the three window buttons as vector glyphs. The previous
-        TextOut('-'/'+'/'X') approach relied on a 9pt font whose glyphs
-        were nearly invisible against the light grey button faces. }
-      FullCanvas.Pen.FPColor := lTitleLine;
-      FullCanvas.Pen.Width := 1;
-      { Minimize: horizontal rule centered in the face. }
-      BtnRect := WI.MinBtnRect;
-      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 11,
-                          BtnRect.Right - 6, BtnRect.Top + 11);
-      { Maximize / restore: outlined square, double square when restored. }
-      BtnRect := WI.MaxBtnRect;
-      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                          BtnRect.Right - 6, BtnRect.Top + 6);
-      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                          BtnRect.Left + 6, BtnRect.Bottom - 6);
-      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Bottom - 6,
-                          BtnRect.Right - 6, BtnRect.Bottom - 6);
-      FullCanvas.Line(BtnRect.Right - 6, BtnRect.Bottom - 6,
-                          BtnRect.Right - 6, BtnRect.Top + 6);
-      if WI.Maximized then
-      begin
-        FullCanvas.Line(BtnRect.Left + 9, BtnRect.Top + 9,
-                            BtnRect.Right - 3, BtnRect.Top + 9);
-        FullCanvas.Line(BtnRect.Right - 3, BtnRect.Top + 9,
-                            BtnRect.Right - 3, BtnRect.Bottom - 3);
-        FullCanvas.Line(BtnRect.Right - 3, BtnRect.Bottom - 3,
-                            BtnRect.Left + 9, BtnRect.Bottom - 3);
-        FullCanvas.Line(BtnRect.Left + 9, BtnRect.Bottom - 3,
-                            BtnRect.Left + 9, BtnRect.Top + 9);
-      end;
-      { Close: X. }
-      BtnRect := WI.CloseBtnRect;
-      FullCanvas.Line(BtnRect.Left + 6, BtnRect.Top + 6,
-                          BtnRect.Right - 6, BtnRect.Bottom - 6);
-      FullCanvas.Line(BtnRect.Right - 6, BtnRect.Top + 6,
-                          BtnRect.Left + 6, BtnRect.Bottom - 6);
+      { Flat window buttons: 10x10 one-pixel glyphs centred in the 22x22
+        rects, hover wash / red close handled inside DrawTitleButton. }
+      DrawTitleButton(WI.MinBtnRect, 0);
+      DrawTitleButton(WI.MaxBtnRect, 1);
+      DrawTitleButton(WI.CloseBtnRect, 2);
 
       { Modal dialogs (TPromptDialog uses bsDialog) get a crisp frame
         around the client area and a separator under the title strip, so
@@ -820,6 +862,7 @@ begin
   WI := TWaylandWindowInfo.Create;
   WI.LCLForm := TCustomForm(AWinControl);
   WI.HoverMenuIndex := -1;
+  WI.HoverBtn := -1;
 
   WI.Surface  := WSet.FWlCompositor.CreateSurface;
   WI.XdgSurf  := WSet.FXdgWmBase.GetXdgSurface(WI.Surface);

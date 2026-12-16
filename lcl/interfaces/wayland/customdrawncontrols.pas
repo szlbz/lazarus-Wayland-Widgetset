@@ -2053,8 +2053,8 @@ end;
 // and also imposes sanity limits on the caret
 procedure TCDEdit.DoManageVisibleTextStart;
 var
-  lVisibleText, lLineText: String;
-  lVisibleTextCharCount: Integer;
+  lLineText: String;
+  lLineTextCharCount, lFitLeftOfCaret, lTailChars: Integer;
   lAvailableWidth, lMaxStartY, lVisibleLines, lMaxStartX: Integer;
   i, lAcc: Integer;
 begin
@@ -2065,7 +2065,6 @@ begin
 
   // Moved to the right and we need to adjust the text start
   lLineText := GetCurrentLine();
-  lVisibleText := UTF8Copy(lLineText, FEditState.VisibleTextStart.X, Length(lLineText));
   lAvailableWidth := Width
    - FDrawer.GetMeasures(TCDEDIT_LEFT_TEXT_SPACING)
    - FDrawer.GetMeasures(TCDEDIT_RIGHT_TEXT_SPACING);
@@ -2080,29 +2079,40 @@ begin
     than is actually drawn and the caret scrolls under the button. }
   Dec(lAvailableWidth, FEditState.RightTextMargin);
   if lAvailableWidth < 1 then lAvailableWidth := 1;
-  { Measure glyph by glyph. Canvas.TextFitInfo goes through the widgetset's
-    GetTextExtentExPoint, which for this backend returns a useless count (see
-    the same note in DrawEdit), so the caret used to scroll with a bogus
-    "how many characters fit" number. }
+  { Measure in real glyph pixels. Canvas.TextFitInfo goes through the
+    widgetset's GetTextExtentExPoint, which for this backend returns a useless
+    count, so counting characters (the old approach) is wrong whenever glyph
+    widths differ. Caret follow is measured LEFTWARDS from the caret, so the
+    window width no longer depends on the very start we are computing. }
   Canvas.Font := Font;
-  lVisibleTextCharCount := 0;
+  lLineTextCharCount := UTF8Length(lLineText);
   lAcc := 0;
-  for i := 1 to UTF8Length(lVisibleText) do
+  lFitLeftOfCaret := 0;
+  for i := FEditState.CaretPos.X downto 1 do
   begin
-    lAcc := lAcc + Canvas.TextWidth(UTF8Copy(lVisibleText, i, 1));
+    lAcc := lAcc + Canvas.TextWidth(UTF8Copy(lLineText, i, 1));
     if lAcc > lAvailableWidth then Break;
-    lVisibleTextCharCount := i;
+    Inc(lFitLeftOfCaret);
   end;
-  if lVisibleTextCharCount < 1 then lVisibleTextCharCount := 1;
-  FEditState.VisibleTextStart.X := Max(FEditState.CaretPos.X-lVisibleTextCharCount+1, FEditState.VisibleTextStart.X);
-  { Cap the left edge from the CURRENT line, not from MaxVisibleTextStartX:
-    that field is published by DrawEdit and therefore still describes the
-    text as it was at the previous paint. Typing one character then scrolled
-    the window one character too few, so the fresh glyph stayed clipped
-    outside the text area and only appeared after the next key press (the
-    "last character shows up late" bug in Edit and in the grid's in-place
-    editor). Same formula as DrawEdit uses, so both agree. }
-  lMaxStartX := UTF8Length(lLineText) - lVisibleTextCharCount + 1;
+  if lFitLeftOfCaret < 1 then lFitLeftOfCaret := 1;
+  FEditState.VisibleTextStart.X := Max(FEditState.CaretPos.X - lFitLeftOfCaret + 1,
+    FEditState.VisibleTextStart.X);
+  { Rightmost start measured from the TAIL of the current line, not from its
+    head. The old "Chars - VisibleChars + 1" assumed equal glyph widths: with
+    "abc中国人民" the three narrow Latin letters inflated the visible count,
+    so the window stopped one wide glyph too early and the final CJK char was
+    clipped with empty space still showing on its right. Counting tail glyphs
+    that actually fit lets the window reach the end of the line. }
+  lAcc := 0;
+  lTailChars := 0;
+  for i := lLineTextCharCount downto 1 do
+  begin
+    lAcc := lAcc + Canvas.TextWidth(UTF8Copy(lLineText, i, 1));
+    if lAcc > lAvailableWidth then Break;
+    Inc(lTailChars);
+  end;
+  if lTailChars < 1 then lTailChars := 1;
+  lMaxStartX := lLineTextCharCount - lTailChars + 1;
   if lMaxStartX < 1 then lMaxStartX := 1;
   if FEditState.VisibleTextStart.X > lMaxStartX then
     FEditState.VisibleTextStart.X := lMaxStartX;

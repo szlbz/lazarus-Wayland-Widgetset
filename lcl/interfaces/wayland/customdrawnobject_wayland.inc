@@ -259,6 +259,35 @@ begin
   FWlCursorShape := Shape;
 end;
 
+{ Which caption button (if any) is under the window-local point (X,Y):
+  0 minimise, 1 maximise, 2 close, -1 none.  The rects are rebuilt on every
+  paint; a zero rect never matches. }
+function WLTitleBtnAt(WI: TWaylandWindowInfo; X, Y: LongInt): Integer;
+begin
+  Result := -1;
+  if (WI = nil) or (WI.DecorHeight <= 0) or (Y < 0) or (Y >= WI.DecorHeight) then
+    Exit;
+  if PtInRect(WI.MinBtnRect, Point(X, Y)) then
+    Result := 0
+  else if PtInRect(WI.MaxBtnRect, Point(X, Y)) then
+    Result := 1
+  else if PtInRect(WI.CloseBtnRect, Point(X, Y)) then
+    Result := 2;
+end;
+
+procedure WLUpdateTitleHover(WI: TWaylandWindowInfo; X, Y: LongInt);
+var
+  NewHover: Integer;
+begin
+  if WI = nil then Exit;
+  NewHover := WLTitleBtnAt(WI, X, Y);
+  if NewHover <> WI.HoverBtn then
+  begin
+    WI.HoverBtn := NewHover;
+    WI.PendingDraw := True;
+  end;
+end;
+
 procedure TCDWidgetSet.WLHandlePointerEnter(Sender: TWaylandPointer;
   Serial: LongWord; Surface: TWaylandSurface; X, Y: LongInt);
 var
@@ -289,6 +318,7 @@ begin
   end;
   FWlPointerX := X;
   FWlPointerY := Y;
+  WLUpdateTitleHover(FWlPointerFocus, X, Y);
   { Entering straight onto an edge (a corner, typically) should already
     show the resize arrow instead of the default cursor. }
   Edges := WLResizeEdgesAt(FWlPointerFocus, X, Y);
@@ -303,6 +333,11 @@ end;
 procedure TCDWidgetSet.WLHandlePointerLeave(Sender: TWaylandPointer;
   Serial: LongWord; Surface: TWaylandSurface);
 begin
+  if (FWlPointerFocus <> nil) and (FWlPointerFocus.HoverBtn >= 0) then
+  begin
+    FWlPointerFocus.HoverBtn := -1;
+    FWlPointerFocus.PendingDraw := True;
+  end;
   FWlPointerFocus := nil;
 end;
 
@@ -321,6 +356,7 @@ begin
   Dec(Y, WI.ShadowMargin);
   FWlPointerX := X;
   FWlPointerY := Y;
+  WLUpdateTitleHover(WI, X, Y);
 
   { Edge bands get the matching resize arrow instead of whatever the
     control under the pointer asked for. }

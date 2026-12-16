@@ -146,6 +146,11 @@ type
     MenuHeight:     LongInt;            { height of the self-drawn main menu strip; 0 when the form has no menu }
     MenuRects:      array of TRect;     { per top-level menu item hit rects, in surface coordinates }
     HoverMenuIndex: Integer;            { top-level menu entry under the pointer, -1 for none }
+    { Caption button under the pointer: 0 minimise, 1 maximise, 2 close, -1
+      none.  Kept as state because the framebuffer is only repainted when a
+      pending draw is requested; the paint then reads this to wash/red the
+      button. Reset on leave and when the button layout is rebuilt. }
+    HoverBtn:       Integer;
     Maximized:      Boolean;
     { xdg_toplevel fullscreen state, reported by the compositor through the
       FULLSCREEN bit of the configure states. While set the CSD title strip

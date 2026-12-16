@@ -1180,6 +1180,7 @@ var
   lSbH, lTrackW: Integer;
   lDrawCount, lFitCount, lFitW: Integer;
   lRemainingW: Integer;
+  lTailChars, lTailW: Integer;
 
   { Glyphs of a run that fit into AMaxWidth, measured one at a time from
     AStartChar of lControlText. The plain-text branch below uses it so text
@@ -1303,7 +1304,28 @@ begin
     AStateEx.VisibleCharsCount := i;
   end;
   if AStateEx.VisibleCharsCount < 1 then AStateEx.VisibleCharsCount := 1;
-  AStateEx.MaxVisibleTextStartX := lLongestChars - AStateEx.VisibleCharsCount + 1;
+  { MaxVisibleTextStartX decides how far right the view may scroll. It must be
+    derived from the glyphs at the END of the line, not from VisibleCharsCount
+    measured at the head: with "abc中国人民" the three narrow letters make the
+    head count too high, the clamp stops one wide glyph early and the last CJK
+    char is clipped with empty space still visible on its right. Count tail
+    glyphs that fit in the text area so the window can reach the real end. }
+  AStateEx.MaxVisibleTextStartX := 1;
+  if lLongestLine <> '' then
+  begin
+    lTailChars := 0;
+    lTailW := 0;
+    i := lLongestChars;
+    while i >= 1 do
+    begin
+      lTailW := lTailW + ADest.TextWidth(UTF8Copy(lLongestLine, i, 1));
+      if lTailW > lTextAreaW then Break;
+      Inc(lTailChars);
+      Dec(i);
+    end;
+    if lTailChars < 1 then lTailChars := 1;
+    AStateEx.MaxVisibleTextStartX := lLongestChars - lTailChars + 1;
+  end;
   if AStateEx.MaxVisibleTextStartX < 1 then AStateEx.MaxVisibleTextStartX := 1;
 
   { Clamp the horizontal offset here as well: the line under the caret can
