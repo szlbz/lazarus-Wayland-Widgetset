@@ -3335,10 +3335,17 @@ begin
   lSquareHalf := GetMeasures(TCDCHECKBOX_SQUARE_HALF_HEIGHT);
   lSquareHeight := GetMeasures(TCDCHECKBOX_SQUARE_HEIGHT);
 
-  if (csfOn in AState) or (csfPartiallyOn in AState) then
+  if csfOn in AState then
   begin
     lFace := FLAT_ACCENT;
     lBorder := FLAT_ACCENT;
+  end
+  else if csfPartiallyOn in AState then
+  begin
+    { cbGrayed: a muted grey fill so the three-state checkbox remains
+      visually distinct from both unchecked and checked. }
+    lFace := FLAT_BORDER_STRONG;
+    lBorder := FLAT_BORDER_STRONG;
   end
   else
   begin

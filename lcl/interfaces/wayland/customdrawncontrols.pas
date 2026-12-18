@@ -1302,7 +1302,9 @@ begin
   if Focused then FState := FState + [csfHasFocus]
   else FState := FState - [csfHasFocus];
 
-  if Enabled then FState := FState + [csfEnabled]
+  { 注入控件（TCDIntf*）的 Parent 是宿主 LCL 控件，IsEnabled 会沿父级链
+    检查宿主的 Enabled；用 Enabled 只看自身，宿主 Enabled:=False 不会变灰。 }
+  if IsEnabled then FState := FState + [csfEnabled]
   else FState := FState - [csfEnabled];
 end;
 

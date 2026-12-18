@@ -1349,6 +1349,8 @@ end;
 
 procedure TCDWidgetSet.AppInit(var ScreenInfo: TScreenInfo);
 begin
+  { Thread that runs the LCL; SendMessage delivers directly when called here. }
+  FLCLThreadID := GetCurrentThreadID;
   ScreenInfo.PixelsPerInchX := 96;
   ScreenInfo.PixelsPerInchY := 96;
   ScreenInfo.ColorDepth     := 32;
@@ -1375,6 +1377,8 @@ begin
     Keep this before the display guard: Synchronize() must not be starved
     while the compositor connection is unavailable. }
   CheckSynchronize();
+  { Deliver PostMessage / cross-thread SendMessage requests. }
+  CDDrainWindowMessages;
   if FWlDisplay = nil then Exit;
   if WaylandTrace then Trace('  loop', 'AppProcessMessages enter');
   FWlDisplay.Connection.Flush;

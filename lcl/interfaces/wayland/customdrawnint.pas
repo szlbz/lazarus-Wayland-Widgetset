@@ -111,6 +111,13 @@ type
     // Clipboard support
     FClipBoardFormats: TStringList;
 
+    { Posted messages and cross-thread SendMessage requests. FMsgQueue holds
+      PCDWindowMessage entries: allocated by the producer thread, delivered
+      and freed by CDDrainWindowMessages on the LCL thread. }
+    FMsgQueue: TFPList;
+    FMsgLock: TRTLCriticalSection;
+    FLCLThreadID: TThreadID;
+
     {$ifdef CD_WINDOWS}
     // In win32 it is: The parent of all windows, represents the button of the taskbar
     // In wince it is just an invisible window, but retains the following functions:
@@ -653,6 +660,20 @@ const
   CDBackendNativeHandle = nhtCocoaNSWindow;
   {$define CD_HasNativeFormHandle}
   {$endif}
+
+type
+  { One entry in TCDWidgetSet.FMsgQueue (PostMessage / cross-thread
+    SendMessage). For SendMessage the producer blocks on DoneEvent until the
+    LCL thread has delivered the message and stored MsgResult. }
+  PCDWindowMessage = ^TCDWindowMessage;
+  TCDWindowMessage = record
+    Target: HWND;
+    Msg: Cardinal;
+    WParamData: WParam;
+    LParamData: LParam;
+    DoneEvent: PRTLEvent;
+    MsgResult: LResult;
+  end;
 
 { TLazCDCustomFont }
 

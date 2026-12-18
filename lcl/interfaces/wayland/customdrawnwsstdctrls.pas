@@ -328,10 +328,8 @@ type
 
     class procedure GetPreferredSize(const AWinControl: TWinControl; var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean); override;
 
-{    class procedure SetShortCut(const ACustomCheckBox: TCustomCheckBox; const ShortCutK1, ShortCutK2: TShortCut); override;
     class procedure SetState(const ACustomCheckBox: TCustomCheckBox; const NewState: TCheckBoxState); override;
-
-    class function RetrieveState(const ACustomCheckBox: TCustomCheckBox): TCheckBoxState; override;}
+    class function RetrieveState(const ACustomCheckBox: TCustomCheckBox): TCheckBoxState; override;
   end;
 
   { TCDWSCheckBox }
@@ -1773,11 +1771,20 @@ end;
 
 class procedure TCDWSCustomCheckBox.InjectCDControl(const AWinControl: TWinControl; var ACDControlField: TCDControl);
 begin
-  ACDControlField := TCDIntfCheckBox.Create(AWinControl);
+  { The injected control is normally created already in CreateHandle so
+    that InitializeWnd -> ApplyChanges -> SetState can reach it. Keep the
+    fallback for any path that calls InjectCDControl on a fresh field. }
+  if ACDControlField = nil then
+    ACDControlField := TCDIntfCheckBox.Create(AWinControl);
   TCDIntfCheckBox(ACDControlField).LCLControl := TCustomCheckBox(AWinControl);
   ACDControlField.Parent := AWinControl;
   ACDControlField.Caption := AWinControl.Caption;
   ACDControlField.Align := alClient;
+  { Only copy AllowGrayed; the Checked/State value is pushed by SetState
+    (InitializeWnd / Loaded / SetChecked). Reading TCustomCheckBox.State
+    here would call RetrieveState and overwrite a pre-Show FState with the
+    injected control's default cbUnchecked. }
+  TCDIntfCheckBox(ACDControlField).AllowGrayed := TCustomCheckBox(AWinControl).AllowGrayed;
   {$ifdef VerboseCDInjectedControlNames}ACDControlField.Name := 'CustomDrawnInternal_' + AWinControl.Name;{$endif}
 end;
 
@@ -1794,6 +1801,9 @@ var
 begin
   Result := TCDWSWinControl.CreateHandle(AWinControl, AParams);
   lCDWinControl := TCDWinControl(Result);
+  { Create the injected control here (like TCDWSButton) so it exists before
+    TCustomCheckBox.InitializeWnd calls ApplyChanges -> SetState. }
+  lCDWinControl.CDControl := TCDIntfCheckBox.Create(AWinControl);
 end;
 
 class procedure TCDWSCustomCheckBox.DestroyHandle(const AWinControl: TWinControl);
@@ -1837,6 +1847,36 @@ begin
   lCDWinControl.CDControl.LCLWSCalculatePreferredSize(
     PreferredWidth, PreferredHeight, WithThemeSpace, AWinControl.AutoSize, False);
   DebugLn(Format('[TCDWSCustomCheckBox.GetPreferredSize] Width=%d Height=%d', [PreferredWidth, PreferredHeight]));
+end;
+
+class procedure TCDWSCustomCheckBox.SetState(const ACustomCheckBox: TCustomCheckBox;
+  const NewState: TCheckBoxState);
+var
+  lCDWinControl: TCDWinControl;
+  lInj: TCDIntfCheckBox;
+begin
+  { Propagate LCL Checked/State changes to the injected checkbox. Without
+    this the TCustomCheckBox.SetChecked -> ApplyChanges -> SetState chain
+    is a no-op and the drawn box never reflects the LCL property. }
+  if ACustomCheckBox.Handle = 0 then Exit;
+  lCDWinControl := TCDWinControl(ACustomCheckBox.Handle);
+  if not (lCDWinControl.CDControl is TCDIntfCheckBox) then Exit;
+  lInj := TCDIntfCheckBox(lCDWinControl.CDControl);
+  lInj.AllowGrayed := ACustomCheckBox.AllowGrayed;
+  lInj.State := NewState;
+  lInj.Invalidate;
+end;
+
+class function TCDWSCustomCheckBox.RetrieveState(
+  const ACustomCheckBox: TCustomCheckBox): TCheckBoxState;
+var
+  lCDWinControl: TCDWinControl;
+begin
+  Result := cbUnchecked;
+  if ACustomCheckBox.Handle = 0 then Exit;
+  lCDWinControl := TCDWinControl(ACustomCheckBox.Handle);
+  if not (lCDWinControl.CDControl is TCDIntfCheckBox) then Exit;
+  Result := TCDIntfCheckBox(lCDWinControl.CDControl).State;
 end;
 
 { TCDWSRadioButton }

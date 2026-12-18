@@ -45,7 +45,8 @@ begin
   if AIntfControl <> nil then DebugLn('[TCDWidgetSet.CDSetFocusToControl] AIntfControl=%s:%s', [AIntfControl.Name, AIntfControl.ClassName]);
   {$endif}
   OldFocusedControl := FocusedControl;
-  if ALCLControl = nil then Exit;
+  { 禁用控件不接收焦点（与 Win32 SetFocus 对 disabled 窗口无效一致）。 }
+  if (ALCLControl = nil) or not ALCLControl.IsEnabled then Exit;
   lForm := GetParentForm(ALCLControl);
   if (FocusedControl <> ALCLControl) then
   begin
@@ -155,6 +156,9 @@ begin
   FClipBoardFormats.Add('foo'); // 0 is reserved
   FClipBoardFormats.Add('text/plain'); // 1 - text/plain should always be supported
 
+  FMsgQueue := TFPList.Create;
+  System.InitCriticalSection(FMsgLock);
+
   // To be resistent against backend issues
   CDWidgetset.ScreenFormat := clfARGB32;
 
@@ -176,7 +180,22 @@ end;
   Destructor for the class.
  ------------------------------------------------------------------------------}
 destructor TCDWidgetSet.Destroy;
+var
+  i: Integer;
+  lItem: PCDWindowMessage;
 begin
+  if FMsgQueue <> nil then
+  begin
+    for i := 0 to FMsgQueue.Count - 1 do
+    begin
+      lItem := PCDWindowMessage(FMsgQueue[i]);
+      if lItem^.DoneEvent <> nil then
+        RTLEventDestroy(lItem^.DoneEvent);
+      Dispose(lItem);
+    end;
+    FreeAndNil(FMsgQueue);
+  end;
+  System.DoneCriticalSection(FMsgLock);
   BackendDestroy;
 
   {$ifndef CD_UseNativeText}

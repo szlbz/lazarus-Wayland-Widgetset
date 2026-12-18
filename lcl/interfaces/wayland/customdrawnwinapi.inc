@@ -4990,19 +4990,92 @@ begin
   Result := True;
 end;
 
-(*function TQtWidgetSet.PostMessage(Handle: HWND; Msg: Cardinal; wParam: WParam; lParam: LParam): Boolean;
+{ Deliver one message to the LCL control behind AHandle. }
+function CDDeliverWindowMessage(AHandle: HWND; AMsg: Cardinal;
+  AWParam: WParam; ALParam: LParam): LResult;
 var
-  Widget: TQtWidget absolute Handle;
-  Event: QLCLMessageEventH;
+  lBase: TCDBaseControl;
+  lControl: TWinControl;
+  lMsg: TLMessage;
+begin
+  Result := 0;
+  if AHandle = 0 then Exit;
+  { AHandle is the TCDBaseControl pointer (TCDWinControl or TCDForm); ask it
+    for the LCL control instead of casting between those sibling classes. }
+  lBase := TCDBaseControl(AHandle);
+  lControl := lBase.GetWinControl;
+  if lControl = nil then Exit;
+  FillChar(lMsg{%H-}, SizeOf(lMsg), 0);
+  lMsg.Msg := AMsg;
+  lMsg.WParam := AWParam;
+  lMsg.LParam := ALParam;
+  Result := DeliverMessage(lControl, lMsg);
+end;
+
+{ Run on the LCL thread: deliver every queued message. A SendMessage waiter
+  receives its result and wake-up event after the message has been handled. }
+procedure CDDrainWindowMessages;
+var
+  lItem: PCDWindowMessage;
+  lMsgResult: LResult;
+begin
+  if (CDWidgetSet = nil) or (CDWidgetSet.FMsgQueue = nil) then Exit;
+  repeat
+    lItem := nil;
+    EnterCriticalSection(CDWidgetSet.FMsgLock);
+    try
+      if CDWidgetSet.FMsgQueue.Count > 0 then
+      begin
+        lItem := PCDWindowMessage(CDWidgetSet.FMsgQueue[0]);
+        CDWidgetSet.FMsgQueue.Delete(0);
+      end;
+    finally
+      LeaveCriticalSection(CDWidgetSet.FMsgLock);
+    end;
+    if lItem = nil then Exit;
+    lMsgResult := CDDeliverWindowMessage(lItem^.Target, lItem^.Msg,
+      lItem^.WParamData, lItem^.LParamData);
+    if lItem^.DoneEvent <> nil then
+    begin
+      lItem^.MsgResult := lMsgResult;
+      RTLEventSetEvent(lItem^.DoneEvent);
+      { The waiter owns the event and the entry from here on. }
+    end
+    else
+      Dispose(lItem);
+  until False;
+end;
+
+{------------------------------------------------------------------------------
+  Function: PostMessage
+  Params:  Handle: HWND; Msg: Cardinal; wParam: WParam; lParam: LParam
+  Returns: True if the message was queued
+
+  Never blocks. The message is delivered by CDDrainWindowMessages, called
+  from TCDWidgetSet.AppProcessMessages on the LCL thread, so this is safe to
+  call from any thread.
+ ------------------------------------------------------------------------------}
+function TCDWidgetSet.PostMessage(Handle: HWND; Msg: Cardinal; wParam: WParam; lParam: LParam): Boolean;
+var
+  lItem: PCDWindowMessage;
 begin
   Result := False;
-  if Handle <> 0 then
-  begin
-    Event := QLCLMessageEvent_create(QEventLCLMessage, Msg, wParam, lParam, 0);
-    QCoreApplication_postEvent(Widget.Widget, Event, 1 {high priority});
-    Result := True;
+  if (Handle = 0) or (FMsgQueue = nil) then Exit;
+  New(lItem);
+  lItem^.Target := Handle;
+  lItem^.Msg := Msg;
+  lItem^.WParamData := wParam;
+  lItem^.LParamData := lParam;
+  lItem^.DoneEvent := nil;
+  lItem^.MsgResult := 0;
+  System.EnterCriticalSection(FMsgLock);
+  try
+    FMsgQueue.Add(lItem);
+  finally
+    System.LeaveCriticalSection(FMsgLock);
   end;
-end;*)
+  Result := True;
+end;
 
 function TCDWidgetSet.PtInRegion(RGN: HRGN; X, Y: Integer): Boolean;
 var
@@ -5465,6 +5538,46 @@ begin
   {$ifdef VerboseCDDrawing}
     DebugLn(':<[TCDWidgetSet.SelectObject] Result=', dbghex(Result), ' ObjectType=', ObjType);
   {$endif}
+end;
+
+{------------------------------------------------------------------------------
+  Function: SendMessage
+  Params:  HandleWnd: HWND; Msg: Cardinal; WParam: WParam; LParam: LParam
+  Returns: the message result
+
+  On the LCL thread the message is delivered immediately. From any other
+  thread it is queued and the caller blocks until the LCL thread has
+  delivered it in CDDrainWindowMessages and returned the result.
+ ------------------------------------------------------------------------------}
+function TCDWidgetSet.SendMessage(HandleWnd: HWND; Msg: Cardinal; WParam: WParam; LParam: LParam): LResult;
+var
+  lItem: PCDWindowMessage;
+begin
+  Result := 0;
+  if HandleWnd = 0 then Exit;
+  if GetCurrentThreadID = FLCLThreadID then
+  begin
+    Result := CDDeliverWindowMessage(HandleWnd, Msg, WParam, LParam);
+    Exit;
+  end;
+  if FMsgQueue = nil then Exit;
+  New(lItem);
+  lItem^.Target := HandleWnd;
+  lItem^.Msg := Msg;
+  lItem^.WParamData := WParam;
+  lItem^.LParamData := LParam;
+  lItem^.DoneEvent := RTLEventCreate;
+  lItem^.MsgResult := 0;
+  System.EnterCriticalSection(FMsgLock);
+  try
+    FMsgQueue.Add(lItem);
+  finally
+    System.LeaveCriticalSection(FMsgLock);
+  end;
+  RTLEventWaitFor(lItem^.DoneEvent);
+  Result := lItem^.MsgResult;
+  RTLEventDestroy(lItem^.DoneEvent);
+  Dispose(lItem);
 end;
 
 (*function TQtWidgetSet.SendMessage(HandleWnd: HWND; Msg: Cardinal;

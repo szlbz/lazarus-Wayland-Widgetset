@@ -582,6 +582,11 @@ var
       instead of by index: TGraphicControls have a region here and no entry
       in the child list, so the two lists are not guaranteed parallel. }
     if not AOwner.HandleAllocated then Exit;
+    { Only TCDWinControl parents have a region tree. A form's handle is a
+      TCDForm (a sibling class); casting it to TCDWinControl would read
+      TCDForm.LCLForm as Region and crash. Form children are tracked by
+      AddCDWinControlToForm and have no parent region tree to reorder. }
+    if not (TCDBaseControl(AOwner.Handle) is TCDWinControl) then Exit;
     lParent := TCDWinControl(AOwner.Handle);
     if (lParent = nil) or (lParent.Region = nil) then Exit;
     for j := lParent.Region.Childs.Count-1 downto 0 do
@@ -1134,6 +1139,10 @@ begin
       if (lCurCDControl.CDControl <> nil)
         and (lRegionOfEvent = lCurCDControl.Region) then
         Result := lCurCDControl.CDControl;
+
+      { 禁用控件（含其注入子控件）不接收鼠标：命中无效时继续查 Z 序
+        更低的兄弟，最终落到父容器或窗体，与原生窗口系统的行为一致。 }
+      if not Result.IsEnabled then Continue;
 
       Exit;
     end;
