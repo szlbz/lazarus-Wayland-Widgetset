@@ -1371,6 +1371,10 @@ end;
 
 procedure TCDWidgetSet.AppProcessMessages;
 begin
+  { Execute methods queued by TThread.Synchronize() on the main thread.
+    Keep this before the display guard: Synchronize() must not be starved
+    while the compositor connection is unavailable. }
+  CheckSynchronize();
   if FWlDisplay = nil then Exit;
   if WaylandTrace then Trace('  loop', 'AppProcessMessages enter');
   FWlDisplay.Connection.Flush;
