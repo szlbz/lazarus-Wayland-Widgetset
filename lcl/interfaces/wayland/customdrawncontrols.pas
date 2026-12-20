@@ -4052,7 +4052,11 @@ begin
 
   // Invert the width and the height, but not if the property comes from the LFM
   // because the width was already inverted in the designer and stored in the new value
-  if not (csLoading in ComponentState) then
+  { A control aligned to a parent is sized by that parent: the injected
+    TCDIntfTrackBar is alClient inside the LCL host, and the host has already
+    swapped its own bounds. Swapping again would corrupt the layout, so only
+    swap when this CD control owns its size. }
+  if (not (csLoading in ComponentState)) and (Align = alNone) then
   begin
     lOldWidth := Width;
     Width := Height;

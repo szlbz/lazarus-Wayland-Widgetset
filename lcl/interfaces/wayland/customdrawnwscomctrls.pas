@@ -286,7 +286,7 @@ type
     class procedure ShowHide(const AWinControl: TWinControl); override;
     class procedure ApplyChanges(const AProgressBar: TCustomProgressBar); override;
     class procedure SetPosition(const AProgressBar: TCustomProgressBar; const NewPosition: integer); override;
-//    class procedure SetStyle(const AProgressBar: TCustomProgressBar; const NewStyle: TProgressBarStyle); override;
+    class procedure SetStyle(const AProgressBar: TCustomProgressBar; const NewStyle: TProgressBarStyle); override;
   end;
 
   { TCDWSCustomUpDown }
@@ -715,7 +715,25 @@ begin
     lCDWinControl.CDControlInjected := True;
   end;
 
+  { Sync the range as well as the position: the injected CD control starts
+    with TCDPositionedControl defaults (Min=0, Max=10), so a different range
+    would clamp Position and draw the slider at the wrong tick. Choose the
+    setter order so neither bound is clamped against the previous opposite
+    bound. PageSize is intentionally not forwarded: TCDTrackBar uses the
+    positioned-control convention where PageSize > 0 clamps Position to
+    Max - PageSize, while the LCL trackbar allows Position = Max. }
+  if ATrackBar.Max >= TCDTrackBar(lCDWinControl.CDControl).Min then
+  begin
+    TCDTrackBar(lCDWinControl.CDControl).Max := ATrackBar.Max;
+    TCDTrackBar(lCDWinControl.CDControl).Min := ATrackBar.Min;
+  end
+  else
+  begin
+    TCDTrackBar(lCDWinControl.CDControl).Min := ATrackBar.Min;
+    TCDTrackBar(lCDWinControl.CDControl).Max := ATrackBar.Max;
+  end;
   TCDTrackBar(lCDWinControl.CDControl).Position := ATrackBar.Position;
+  TCDTrackBar(lCDWinControl.CDControl).Orientation := ATrackBar.Orientation;
 
 {  QtTrackBar.BeginUpdate;
   try
@@ -785,28 +803,10 @@ end;
 class procedure TCDWSTrackBar.SetOrientation(const ATrackBar: TCustomTrackBar;
   const AOrientation: TTrackBarOrientation);
 begin
-{  if not WSCheckHandleAllocated(ATrackBar, 'SetOrientation') then
-    Exit;
-  QtTrackBar := TQtTrackBar(ATrackBar.Handle);
-  QtTrackBar.BeginUpdate;
-  try
-    if (QtTrackBar.getOrientation <>
-      TrackBarOrientationToQtOrientationMap[ATrackBar.Orientation])
-      or TrackBarReversed(ATrackBar, QtTrackBar) then
-    begin
-      QtTrackBar.Hide;
-      QtTrackBar.setOrientation(TrackBarOrientationToQtOrientationMap[ATrackBar.Orientation]);
-      if ATrackBar.Orientation = trHorizontal then
-        QtTrackBar.setInvertedAppereance(ATrackBar.Reversed)
-      else
-        {make it delphi and msdn compatibile when vertical then 0 = top}
-        QtTrackBar.setInvertedAppereance(not ATrackBar.Reversed);
-      QtTrackBar.setInvertedControls(False);
-      QtTrackBar.Show;
-    end;
-  finally
-    QtTrackBar.EndUpdate;
-  end;}
+  { Forward to ApplyChanges so the injected TCDIntfTrackBar receives the new
+    Orientation (and the current range/position), just like ProgressBar does
+    for its orientation. }
+  ApplyChanges(ATrackBar);
 end;
 
 { TCDWSProgressBar }
@@ -855,7 +855,13 @@ begin
     lCDWinControl.CDControlInjected := True;
   end;
 
+  TCDProgressBar(lCDWinControl.CDControl).Min := AProgressBar.Min;
+  TCDProgressBar(lCDWinControl.CDControl).Max := AProgressBar.Max;
   TCDProgressBar(lCDWinControl.CDControl).Position := AProgressBar.Position;
+  TCDProgressBar(lCDWinControl.CDControl).Orientation := AProgressBar.Orientation;
+  TCDProgressBar(lCDWinControl.CDControl).Smooth := AProgressBar.Smooth;
+  TCDProgressBar(lCDWinControl.CDControl).BarShowText := AProgressBar.BarShowText;
+  TCDProgressBar(lCDWinControl.CDControl).Style := AProgressBar.Style;
 
 {  // AProgressBar.Smooth is not supported by qt
 
@@ -906,6 +912,12 @@ begin
   end;
 
   TCDProgressBar(lCDWinControl.CDControl).Position := NewPosition;
+end;
+
+class procedure TCDWSProgressBar.SetStyle(const AProgressBar: TCustomProgressBar;
+  const NewStyle: TProgressBarStyle);
+begin
+  ApplyChanges(AProgressBar);
 end;
 
 
