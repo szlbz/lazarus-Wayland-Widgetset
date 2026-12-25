@@ -211,12 +211,30 @@ type
     FWlSeat:           TWaylandSeat;
     FWlPointer:        TWaylandPointer;
     FWlKeyboard:       TWaylandKeyboard;
+    FWlTouch:          TWaylandTouch;
     FWpCursorShapeMgr: TWpCursorShapeManagerV1;
     FWpCursorShapeDev: TWpCursorShapeDeviceV1;
     FWlPointerFocus:   TWaylandWindowInfo;  { window the pointer is currently over }
+    { wl_seat capability: pointer devices (mouse/touchpad) are attached.
+      Only while True is a cursor shape pushed to the compositor; a
+      touch-only seat hides the cursor via wl_pointer.set_cursor(NULL). }
+    FWlHasPointerCap:  Boolean;
+    { Enter serial of the latest wl_pointer.enter; wl_pointer.set_cursor
+      and wp_cursor_shape.set_shape only accept a serial from this seat. }
+    FWlPointerEnterSerial: LongWord;
     FWlKeyboardFocus:  TWaylandWindowInfo;  { window with keyboard focus }
     FWlPointerX:       LongInt;
     FWlPointerY:       LongInt;
+    { Primary touch contact. The LCL has only mouse messages, so the first
+      finger down is routed through the same hit-test / drag / click path
+      as the pointer, but it keeps its own focus and coordinates: touching
+      the screen must not overwrite or clear the wl_pointer focus of a
+      real mouse that is also on the seat. }
+    FWlTouchFocus:     TWaylandWindowInfo;
+    FWlTouchX:         LongInt;
+    FWlTouchY:         LongInt;
+    FWlTouchActive:    Boolean;
+    FWlTouchId:        LongInt;
     { Last cursor shape pushed to the compositor, so pointer motion only
       sends wp_cursor_shape when the shape actually changes instead of on
       every sample. }
@@ -326,6 +344,19 @@ type
       X, Y: LongInt);
     procedure WLHandlePointerButton(Sender: TWaylandPointer;
       Serial, TimeMs, Button, State: LongWord);
+    { Shared press/release processing (popup dismissal, resize/move
+      grabs, CSD title-bar buttons, menu strip, LCL mouse messages).
+      Coordinates are window-relative (shadow ring already removed). }
+    procedure WLProcessButton(WI: TWaylandWindowInfo; Serial, Button,
+      State: LongWord; X, Y: LongInt);
+    { Shared pointer/touch motion processing at window-relative X,Y. }
+    procedure WLProcessMotion(WI: TWaylandWindowInfo; X, Y: LongInt);
+    procedure WLHandleTouchDown(Sender: TWaylandTouch; Serial, TimeMs: LongWord;
+      Surface: TWaylandSurface; Id, X, Y: LongInt);
+    procedure WLHandleTouchUp(Sender: TWaylandTouch; Serial, TimeMs: LongWord;
+      Id: LongInt);
+    procedure WLHandleTouchMotion(Sender: TWaylandTouch; TimeMs: LongWord;
+      Id, X, Y: LongInt);
     procedure WLHandlePointerAxis(Sender: TWaylandPointer;
       TimeMs, Axis: LongWord; Value: TWlFixed);
     { Wheel delivery. One LM_MOUSEWHEEL / LM_MOUSEHWHEEL to the control under

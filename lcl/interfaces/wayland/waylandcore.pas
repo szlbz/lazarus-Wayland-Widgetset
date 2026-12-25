@@ -44,6 +44,7 @@ type
   TWaylandSeat         = class;
   TWaylandPointer      = class;
   TWaylandKeyboard     = class;
+  TWaylandTouch        = class;
   TWaylandOutput       = class;
 
   { Callback types are method types ('of object') so the host can bind
@@ -96,6 +97,16 @@ type
   TKeyboardModsProc    = procedure(Sender: TWaylandKeyboard; Serial,
                                    ModsDepressed, ModsLatched, ModsLocked,
                                    Group: LongWord) of object;
+
+  { Touch events. Like the pointer callbacks, surface-local wl_fixed
+    coordinates are delivered pre-converted to integer pixels. Id is the
+    compositor-assigned touch point id; it may be reused after up. }
+  TTouchDownProc       = procedure(Sender: TWaylandTouch; Serial, TimeMs: LongWord;
+                                   Surface: TWaylandSurface; Id, X, Y: LongInt) of object;
+  TTouchUpProc         = procedure(Sender: TWaylandTouch; Serial, TimeMs: LongWord;
+                                   Id: LongInt) of object;
+  TTouchMotionProc     = procedure(Sender: TWaylandTouch; TimeMs: LongWord;
+                                   Id, X, Y: LongInt) of object;
 
   TWaylandObject = class
   protected
@@ -223,6 +234,7 @@ type
     OnCapabilities: TSeatCapsProc;
     function GetPointer: TWaylandPointer;
     function GetKeyboard: TWaylandKeyboard;
+    function GetTouch: TWaylandTouch;
     procedure Release;
   end;
 
@@ -250,6 +262,19 @@ type
     OnKey:       TKeyboardKeyProc;
     OnModifiers: TKeyboardModsProc;
     procedure Release;
+  end;
+
+  { wl_touch. Created via wl_seat.get_touch once the seat reports the
+    touch capability. The seat is bound at v1, so the compositor only
+    emits down/up/motion (frame/cancel/shape/orientation are v5+/v6+
+    events and are ignored here). }
+  TWaylandTouch = class(TWaylandObject)
+  protected
+    procedure Dispatch(Opcode: Word; var Reader: TWlReader); override;
+  public
+    OnDown:   TTouchDownProc;
+    OnUp:     TTouchUpProc;
+    OnMotion: TTouchMotionProc;
   end;
 
   { wl_output. Snapshot of one monitor as advertised by the compositor.
@@ -800,6 +825,19 @@ begin
   SendRequest(1, W);  { get_keyboard }
 end;
 
+function TWaylandSeat.GetTouch: TWaylandTouch;
+var
+  W: TWlWriter;
+  Id: TWlObjectId;
+begin
+  Id := FDisplay.NewId;
+  Result := TWaylandTouch.Create(FDisplay, Id);
+  FDisplay.Register(Result);
+  W.Reset;
+  W.WriteNewId(Id);
+  SendRequest(2, W);  { get_touch }
+end;
+
 procedure TWaylandSeat.Release;
 begin
   SendRequest(3);  { release, requires version 5+ }
@@ -935,6 +973,49 @@ end;
 procedure TWaylandKeyboard.Release;
 begin
   SendRequest(0);  { release, requires version 3+ }
+end;
+
+{ TWaylandTouch }
+
+procedure TWaylandTouch.Dispatch(Opcode: Word; var Reader: TWlReader);
+var
+  Serial, TimeMs: LongWord;
+  SurfId: TWlObjectId;
+  Id: LongInt;
+  XFix, YFix: TWlFixed;
+  Surface: TWaylandSurface;
+  Obj: TWaylandObject;
+begin
+  case Opcode of
+    0: begin   { down(serial, time, surface, id, x_fixed, y_fixed) }
+      Serial := Reader.ReadUInt;
+      TimeMs := Reader.ReadUInt;
+      SurfId := Reader.ReadObject;
+      Id     := Reader.ReadInt;
+      XFix   := Reader.ReadFixed;
+      YFix   := Reader.ReadFixed;
+      Obj := FDisplay.Find(SurfId);
+      if Obj is TWaylandSurface then Surface := TWaylandSurface(Obj) else Surface := nil;
+      if Assigned(OnDown) then
+        OnDown(Self, Serial, TimeMs, Surface, Id, XFix shr 8, YFix shr 8);
+    end;
+    1: begin   { up(serial, time, id) }
+      Serial := Reader.ReadUInt;
+      TimeMs := Reader.ReadUInt;
+      Id     := Reader.ReadInt;
+      if Assigned(OnUp) then OnUp(Self, Serial, TimeMs, Id);
+    end;
+    2: begin   { motion(time, id, x_fixed, y_fixed) }
+      TimeMs := Reader.ReadUInt;
+      Id     := Reader.ReadInt;
+      XFix   := Reader.ReadFixed;
+      YFix   := Reader.ReadFixed;
+      if Assigned(OnMotion) then
+        OnMotion(Self, TimeMs, Id, XFix shr 8, YFix shr 8);
+    end;
+    { 3 frame, 4 cancel, 5 shape, 6 orientation are v5+/v6+ events; the
+      seat is bound at v1 so the compositor does not emit them. }
+  end;
 end;
 
 { TWaylandOutput }

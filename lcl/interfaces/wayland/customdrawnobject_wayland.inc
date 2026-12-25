@@ -117,17 +117,31 @@ end;
 
 procedure TCDWidgetSet.WLHandleSeatCaps(Sender: TWaylandSeat; Caps: LongWord);
 begin
-  if ((Caps and WL_SEAT_CAPABILITY_POINTER) <> 0)
-     and (FWlPointer = nil) then
+  if ((Caps and WL_SEAT_CAPABILITY_POINTER) <> 0) then
   begin
-    FWlPointer := Sender.GetPointer;
-    FWlPointer.OnEnter  := @WLHandlePointerEnter;
-    FWlPointer.OnLeave  := @WLHandlePointerLeave;
-    FWlPointer.OnMotion := @WLHandlePointerMotion;
-    FWlPointer.OnButton := @WLHandlePointerButton;
-    FWlPointer.OnAxis   := @WLHandlePointerAxis;
-    if (FWpCursorShapeMgr <> nil) and (FWpCursorShapeDev = nil) then
-      FWpCursorShapeDev := FWpCursorShapeMgr.GetPointer(FWlPointer);
+    FWlHasPointerCap := True;
+    if FWlPointer = nil then
+    begin
+      FWlPointer := Sender.GetPointer;
+      FWlPointer.OnEnter  := @WLHandlePointerEnter;
+      FWlPointer.OnLeave  := @WLHandlePointerLeave;
+      FWlPointer.OnMotion := @WLHandlePointerMotion;
+      FWlPointer.OnButton := @WLHandlePointerButton;
+      FWlPointer.OnAxis   := @WLHandlePointerAxis;
+      if (FWpCursorShapeMgr <> nil) and (FWpCursorShapeDev = nil) then
+        FWpCursorShapeDev := FWpCursorShapeMgr.GetPointer(FWlPointer);
+    end;
+  end
+  else if FWlHasPointerCap then
+  begin
+    { Mouse unplugged: ask the compositor to hide the cursor and stop
+      pushing shapes.  A touchscreen-only seat never gets here (the
+      capability was never set), and a later hot-plug raises it again. }
+    FWlHasPointerCap := False;
+    if (FWlPointer <> nil) and (FWlPointerEnterSerial <> 0) then
+      FWlPointer.SetCursor(FWlPointerEnterSerial, nil, 0, 0);
+    { Force the next SetShape to be sent even if the shape is unchanged. }
+    FWlCursorShape := $FFFFFFFF;
   end;
   if ((Caps and WL_SEAT_CAPABILITY_KEYBOARD) <> 0)
      and (FWlKeyboard = nil) then
@@ -138,6 +152,14 @@ begin
     FWlKeyboard.OnLeave     := @WLHandleKeyboardLeave;
     FWlKeyboard.OnKey       := @WLHandleKey;
     FWlKeyboard.OnModifiers := @WLHandleKeyMods;
+  end;
+  if ((Caps and WL_SEAT_CAPABILITY_TOUCH) <> 0)
+     and (FWlTouch = nil) then
+  begin
+    FWlTouch := Sender.GetTouch;
+    FWlTouch.OnDown   := @WLHandleTouchDown;
+    FWlTouch.OnUp     := @WLHandleTouchUp;
+    FWlTouch.OnMotion := @WLHandleTouchMotion;
   end;
 end;
 
@@ -251,7 +273,8 @@ end;
 
 procedure TCDWidgetSet.WLSetCursorShape(Serial, Shape: LongWord);
 begin
-  if (FWpCursorShapeDev = nil) or (Shape = FWlCursorShape) then Exit;
+  if (not FWlHasPointerCap) or (FWpCursorShapeDev = nil) or
+     (Shape = FWlCursorShape) then Exit;
   { wp_cursor_shape requires a serial from an enter event of this seat.
     Before the first one arrives there is nothing valid to send. }
   if Serial = 0 then Exit;
@@ -306,7 +329,10 @@ begin
     switch to a resize arrow while moving along an edge, before any
     button press happened. }
   if Serial <> 0 then
+  begin
     FWlLastInputSerial := Serial;
+    FWlPointerEnterSerial := Serial;
+  end;
   FWlPointerFocus := WLFindWindowBySurface(Surface);
   { Surface coordinates are relative to the whole buffer, which starts at
     the shadow ring. Everything below this line (resize edges, CSD hit
@@ -322,7 +348,7 @@ begin
   { Entering straight onto an edge (a corner, typically) should already
     show the resize arrow instead of the default cursor. }
   Edges := WLResizeEdgesAt(FWlPointerFocus, X, Y);
-  if FWpCursorShapeDev <> nil then
+  if FWlHasPointerCap and (FWpCursorShapeDev <> nil) then
     FWpCursorShapeDev.SetShape(Serial, WLCursorShapeForEdges(Edges));
   FWlCursorShape := WLCursorShapeForEdges(Edges);
   if (FWlPointerFocus <> nil) and (Y >= FWlPointerFocus.DecorHeight) then
@@ -341,27 +367,12 @@ begin
   FWlPointerFocus := nil;
 end;
 
-procedure TCDWidgetSet.WLHandlePointerMotion(Sender: TWaylandPointer;
-  TimeMs: LongWord; X, Y: LongInt);
+procedure TCDWidgetSet.WLProcessMotion(WI: TWaylandWindowInfo; X, Y: LongInt);
 var
-  WI: TWaylandWindowInfo;
   i, NewHover: Integer;
 begin
-  FWlPointerX := X;
-  FWlPointerY := Y;
-  WI := FWlPointerFocus;
   if WI = nil then Exit;
-  { Buffer coordinates -> window coordinates (drop the shadow ring). }
-  Dec(X, WI.ShadowMargin);
-  Dec(Y, WI.ShadowMargin);
-  FWlPointerX := X;
-  FWlPointerY := Y;
   WLUpdateTitleHover(WI, X, Y);
-
-  { Edge bands get the matching resize arrow instead of whatever the
-    control under the pointer asked for. }
-  WLSetCursorShape(FWlLastInputSerial,
-    WLCursorShapeForEdges(WLResizeEdgesAt(WI, X, Y)));
 
   { Self-drawn menu bar: track which top-level entry the pointer is over so
     the strip can highlight it. Only the owner form is redrawn when the
@@ -387,6 +398,27 @@ begin
 
   if Y >= WI.DecorHeight then
     CallbackMouseMove(WI, X, Y - WI.DecorHeight, WLCurrentShiftState);
+end;
+
+procedure TCDWidgetSet.WLHandlePointerMotion(Sender: TWaylandPointer;
+  TimeMs: LongWord; X, Y: LongInt);
+var
+  WI: TWaylandWindowInfo;
+begin
+  WI := FWlPointerFocus;
+  if WI = nil then Exit;
+  { Buffer coordinates -> window coordinates (drop the shadow ring). }
+  Dec(X, WI.ShadowMargin);
+  Dec(Y, WI.ShadowMargin);
+  FWlPointerX := X;
+  FWlPointerY := Y;
+
+  { Edge bands get the matching resize arrow instead of whatever the
+    control under the pointer asked for. }
+  WLSetCursorShape(FWlLastInputSerial,
+    WLCursorShapeForEdges(WLResizeEdgesAt(WI, X, Y)));
+
+  WLProcessMotion(WI, X, Y);
 end;
 
 { Pop up the drop-down of one top-level main-menu entry. The popup is a
@@ -448,11 +480,7 @@ end;
 procedure TCDWidgetSet.WLHandlePointerButton(Sender: TWaylandPointer;
   Serial, TimeMs, Button, State: LongWord);
 var
-  WI, PopWI: TWaylandWindowInfo;
-  Btn: TMouseButton;
-  Known: Boolean;
-  i: Integer;
-  Edges: LongWord;
+  WI: TWaylandWindowInfo;
 begin
   { Stash the serial so wl_data_device.set_selection (clipboard
     ownership) can use it -- the compositor requires the serial of a
@@ -466,6 +494,18 @@ begin
     Format('pointer button=$%x state=%d at (%d,%d) focus=%p',
       [Button, State, FWlPointerX, FWlPointerY, Pointer(FWlPointerFocus)]));
   WI := FWlPointerFocus;
+  WLProcessButton(WI, Serial, Button, State, FWlPointerX, FWlPointerY);
+end;
+
+procedure TCDWidgetSet.WLProcessButton(WI: TWaylandWindowInfo; Serial, Button,
+  State: LongWord; X, Y: LongInt);
+var
+  PopWI: TWaylandWindowInfo;
+  Btn: TMouseButton;
+  Known: Boolean;
+  i: Integer;
+  Edges: LongWord;
+begin
   if (WI = nil) or (WI.LCLForm = nil) then Exit;
   Known := True;
   case Button of
@@ -513,12 +553,12 @@ begin
   if (Button = BTN_LEFT) and (State = WL_POINTER_BUTTON_PRESSED)
      and (WI.Toplevel <> nil) then
   begin
-    Edges := WLResizeEdgesAt(WI, FWlPointerX, FWlPointerY);
+    Edges := WLResizeEdgesAt(WI, X, Y);
     if Edges <> XDG_TOPLEVEL_RESIZE_EDGE_NONE then
     begin
       if WaylandTrace then
         Trace(' input', Format('resize start edges=%d at (%d,%d) surface=%dx%d',
-          [Edges, FWlPointerX, FWlPointerY, WI.PoolWidth, WI.PoolHeight]));
+          [Edges, X, Y, WI.PoolWidth, WI.PoolHeight]));
       if FWlSeat <> nil then
         WI.Toplevel.Resize(FWlSeat, Serial, Edges);
       Exit;
@@ -527,16 +567,16 @@ begin
 
   { Client-side decoration strip: buttons and drag-to-move are handled
     here instead of being forwarded to LCL child controls. }
-  if (WI.DecorHeight > 0) and (FWlPointerY < WI.DecorHeight) then
+  if (WI.DecorHeight > 0) and (Y < WI.DecorHeight) then
   begin
     if (Button = BTN_LEFT) and (State = WL_POINTER_BUTTON_PRESSED) then
     begin
-      if PtInRect(WI.CloseBtnRect, Point(FWlPointerX, FWlPointerY)) then
+      if PtInRect(WI.CloseBtnRect, Point(X, Y)) then
       begin
         WI.ShouldClose := True;
         if WI.LCLForm <> nil then LCLSendCloseQueryMsg(WI.LCLForm);
       end
-      else if PtInRect(WI.MaxBtnRect, Point(FWlPointerX, FWlPointerY)) then
+      else if PtInRect(WI.MaxBtnRect, Point(X, Y)) then
       begin
         if WI.Toplevel <> nil then
         begin
@@ -546,7 +586,7 @@ begin
           WI.PendingDraw := True;
         end;
       end
-      else if PtInRect(WI.MinBtnRect, Point(FWlPointerX, FWlPointerY)) then
+      else if PtInRect(WI.MinBtnRect, Point(X, Y)) then
       begin
         if WI.Toplevel <> nil then WI.Toplevel.SetMinimized;
       end
@@ -559,20 +599,90 @@ begin
   { Self-drawn main menu strip: open the clicked entry's drop-down and
     keep the event away from the LCL controls, which know nothing about
     this strip (their coordinates start below it). }
-  if (WI.MenuHeight > 0) and (FWlPointerY >= WI.DecorHeight)
-     and (FWlPointerY < WI.DecorHeight + WI.MenuHeight) then
+  if (WI.MenuHeight > 0) and (Y >= WI.DecorHeight)
+     and (Y < WI.DecorHeight + WI.MenuHeight) then
   begin
     if (Button = BTN_LEFT) and (State = WL_POINTER_BUTTON_PRESSED) then
-      WLShowMainMenuItem(WI, FWlPointerX, FWlPointerY);
+      WLShowMainMenuItem(WI, X, Y);
     Exit;
   end;
 
   if State = WL_POINTER_BUTTON_PRESSED then
-    CallbackMouseDown(WI, FWlPointerX,
-      FWlPointerY - WI.DecorHeight - WI.MenuHeight, Btn, WLCurrentShiftState)
+    CallbackMouseDown(WI, X,
+      Y - WI.DecorHeight - WI.MenuHeight, Btn, WLCurrentShiftState)
   else
-    CallbackMouseUp(WI, FWlPointerX,
-      FWlPointerY - WI.DecorHeight - WI.MenuHeight, Btn, WLCurrentShiftState);
+    CallbackMouseUp(WI, X,
+      Y - WI.DecorHeight - WI.MenuHeight, Btn, WLCurrentShiftState);
+end;
+
+procedure TCDWidgetSet.WLHandleTouchDown(Sender: TWaylandTouch;
+  Serial, TimeMs: LongWord; Surface: TWaylandSurface; Id, X, Y: LongInt);
+var
+  WI: TWaylandWindowInfo;
+begin
+  if WaylandTrace then Trace(' input',
+    Format('touch down id=%d at (%d,%d) surface=%p',
+      [Id, X, Y, Pointer(Surface)]));
+  { Single primary contact: the LCL models one mouse, so further fingers
+    placed while one is down are ignored until that point lifts. }
+  if FWlTouchActive then Exit;
+  WI := WLFindWindowBySurface(Surface);
+  if (WI = nil) or (WI.LCLForm = nil) then Exit;
+  FWlTouchActive := True;
+  FWlTouchId := Id;
+  FWlTouchFocus := WI;
+  { Touch serials are valid for clipboard selection and popup grabs just
+    like pointer press serials. }
+  FWlLastInputSerial := Serial;
+  FWlLastPressSerial := Serial;
+  { Surface coordinates include the shadow ring, same as wl_pointer. }
+  Dec(X, WI.ShadowMargin);
+  Dec(Y, WI.ShadowMargin);
+  FWlTouchX := X;
+  FWlTouchY := Y;
+  { A real pointer receives enter/motion before its press; do the same so
+    the LCL has the control under the finger hot before the click. }
+  if Y >= WI.DecorHeight then
+    CallbackMouseMove(WI, X, Y - WI.DecorHeight, WLCurrentShiftState);
+  WLProcessButton(WI, Serial, BTN_LEFT, WL_POINTER_BUTTON_PRESSED, X, Y);
+end;
+
+procedure TCDWidgetSet.WLHandleTouchMotion(Sender: TWaylandTouch;
+  TimeMs: LongWord; Id, X, Y: LongInt);
+var
+  WI: TWaylandWindowInfo;
+begin
+  if (not FWlTouchActive) or (Id <> FWlTouchId) then Exit;
+  WI := FWlTouchFocus;
+  if WI = nil then Exit;
+  Dec(X, WI.ShadowMargin);
+  Dec(Y, WI.ShadowMargin);
+  FWlTouchX := X;
+  FWlTouchY := Y;
+  WLProcessMotion(WI, X, Y);
+end;
+
+procedure TCDWidgetSet.WLHandleTouchUp(Sender: TWaylandTouch;
+  Serial, TimeMs: LongWord; Id: LongInt);
+var
+  WI: TWaylandWindowInfo;
+begin
+  if (not FWlTouchActive) or (Id <> FWlTouchId) then Exit;
+  if WaylandTrace then Trace(' input',
+    Format('touch up id=%d at (%d,%d)', [Id, FWlTouchX, FWlTouchY]));
+  WI := FWlTouchFocus;
+  if Serial <> 0 then
+    FWlLastInputSerial := Serial;
+  if WI <> nil then
+    WLProcessButton(WI, Serial, BTN_LEFT, WL_POINTER_BUTTON_RELEASED,
+      FWlTouchX, FWlTouchY);
+  if (WI <> nil) and (WI.HoverBtn >= 0) then
+  begin
+    WI.HoverBtn := -1;
+    WI.PendingDraw := True;
+  end;
+  FWlTouchFocus := nil;
+  FWlTouchActive := False;
 end;
 
 function TCDWidgetSet.WLSendWheelMsg(ATarget: TControl; X, Y, Delta: Integer;
